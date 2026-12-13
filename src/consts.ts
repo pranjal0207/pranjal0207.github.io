@@ -94,116 +94,105 @@ export const NAV_LINKS: Array<{ title: string, path: string }> = [
 export const WORK_EXPERIENCE: Array<WorkExperience> = [
 	  {
       id: 1,
-      position: "Software Engineer",
+      position: "Software Engineer II",
       company: "Apple",
-      start: new Date("2024-11-04"),
-      end: new Date("2024-01-04"),
-      points: [],
+      start: new Date("2024-11-01"),
+      end: new Date("2026-12-13"),
+      points: [
+        "Co-architected a B2B platform to retire legacy middleware by making partner onboarding a JSON configuration change, cutting onboarding from about a month to 1.5 days per integration (about 95%) as 20 integrations for 10 partners went live in 30 days",
+        "Built the platform's asynchronous Kafka workflows and shipped them to production, passing only ids over Kafka and persisting payloads for restart recovery, tracking transaction state and errors in Oracle, and exposing per-step retry and skip policies in JSON",
+        "Offloaded an estimated 87% to 97% of backend calls per transaction, keeping backend load flat as traffic grew, by architecting and owning a per-pod cache with Kafka broadcast invalidation, TTL fallback and OAuth token caching, chosen over MongoDB",
+        "Halved transaction intake time before async processing, as measured by p95 from over 30 s to under 15 s and the average from 6.8 to about 3 s (QA-validated), by removing a duplicate upload and blocking audit writes, so partners saw fewer failed requests and retries",
+        "Reviewed a new AS2 partner-messaging flow with 22 inline comments across three change requests, catching an open SSRF, secret-name injection, partner enumeration and a key collision that would have failed every message, before merge",
+        "Built an analytics pipeline for a Solr index now holding nearly 80M transactions, with 15-minute to 7-day windows and nonblocking TigerGraph writes, added ML anomaly alerts with LLM summaries, and drove 15 of 19 production releases for the service",
+        "Built an agentic integration planner with Claude and read-only MCP tools that turns requirements into schema-valid JSON configs, with a live-model evaluation harness, and prototyped a LangGraph debugger gated by human approval and a config version check",
+      ],
       compnay_link: "https://www.apple.com/",
-      technologies: "Java, Spring Boot, Python, TigerGraph, Apache Kafka",
+      technologies: "Java, Quarkus, Apache Camel, Kafka, Oracle, Apache Solr, TigerGraph, LangGraph, MCP",
       isPresent: true
     },
     {
       id: 2,
-      position: "Software Development Engineer - Intern",
+      position: "Software Engineer Intern",
       company: "Cummins Inc.",
       start: new Date("2023-05-01"),
-      // end: new Date("2023-08-31"),
-      end: new Date("2024-01-04"),
+      end: new Date("2024-01-01"),
       points: [
-        "Enhanced web service scalability and efficiency by 20% by developing and deploying various REST APIs using Java and Spring Boot",
-        "Ensured seamless data migration between legacy SQL system and Amazon DynamoDB by developing custom middleware in Java",
-        "Achieved 95% code coverage; improved API reliability by implementing comprehensive unit & integration tests with JUnit & Mockito",
-        "Optimized frontend performance by implementing advanced ReactJS techniques (Redux & Hooks) and optimizing Typescript code",
+        "Built enterprise RAG applications with custom document-processing and retrieval pipelines to ground answers in source passages",
+        "Reduced LLM token usage by tuning document chunk sizes, assembling context from retrieved passages, and refining model prompts",
+        "Migrated legacy SQL data to Amazon DynamoDB using Java middleware and built and deployed Spring Boot REST APIs",
       ],
       compnay_link: "https://www.cummins.com/support/digital-products-and-services-support",
-      technologies: "Java, Spring Boot, Amazon Web Service, SQL, React, Git",
+      technologies: "Java, Spring Boot, REST APIs, RAG, AWS, Amazon DynamoDB, SQL",
       isPresent: false
     },
     {
       id: 3,
       position: "Software Development Engineer",
       company: "Mindbody",
-      start: new Date("2023-09-01"),
-      end: new Date("2024-01-04"),
+      start: new Date("2022-01-01"),
+      end: new Date("2022-08-01"),
       points: [
-        "Enhanced user engagement for 50K+ customers by developing a no-code tool to crearte static web pages using predefined templates",
-        "Improved data handling efficiency and scalability by optimizing MongoDB interactions through REST APIs using ASP.NET",
-        "Optimized system modularity, scalability and maintainability by decoupling a monolithic service into a microservice architecture",
-        "Reduced payment checkout time by 9% by revamping the website’s UI using modern UX principles & updated React components",
-        "Validated the effectiveness of UI updates by conducting rigorous component and end-to-end testing using Jest and Selenium",
+        "Reduced checkout time by an average of 1.8 seconds by using React Redux and React Hooks and optimizing TypeScript code",
+        "Prototyped a no-code page builder with React, ASP.NET, and MongoDB so users could create static web pages from predefined templates",
       ],
       compnay_link: "https://co.mindbodyonline.com/",
-      technologies: "C#, ASP.NET, Typescript, React, MongoDB, AWS, Git",
+      technologies: "C#, ASP.NET, TypeScript, React, Redux, React Hooks, MongoDB, Microservices",
       isPresent: false
     },
     {
       id: 4,
       position: "Software Development Engineer",
       company: "Solocl Technologies (now PolymathAI)",
-      start: new Date("2023-09-01"),
-      end: new Date("2024-01-04"),
+      start: new Date("2021-01-01"),
+      end: new Date("2022-01-01"),
       points: [
-        "Developed the MVPs of two production-grade mobile applications in Flutter, successfully deploying them on the Google Playstore",
-        "Optimized user login efficiency by 15% by implementing improved cloud based authentication and session management techniques",
-        "Reduced latency by 20% through URL-based deep linking & database-driven pagination, enhancing app navigation and data retrieva",
-        "Enhanced system scalability by integrating RabbitMQ with Node.js microservices for efficient processing of asynchronous data",
+        "Built the first releases of two mobile applications in Dart and Flutter and published both Android apps on the Google Play Store",
+        "Reduced app latency by 20% with URL-based deep linking for navigation and database-driven pagination for data retrieval",
       ],
       compnay_link: "https://trypolymath.ai/",
-      technologies: "Flutter, Node.js, Express.js, Google Cloud Platform, Git",
+      technologies: "Dart, Flutter, Node.js, Express.js, Firebase, GCP, Deep Linking, Pagination",
       isPresent: false
     }
 ];
 
 export const TECHNICAL_SKILLS: Array<Skill> = [
 	{
-		title: "Programming Languages",
-		desc: "Java, Python, JavaScript, C/C++, C#, Dart (Flutter), HTML/CSS, PHP, SQL, Typescript",
+		title: "Languages & Frameworks",
+		desc: "Java, Python, TypeScript, C#, Dart, Spring Boot, Quarkus, Apache Camel, ASP.NET, React, Node.js, Flutter",
 	},
 	{
-		title: "Frameworks & Libraries",
-		desc: "ReactJs, Node.js, Flask, Django, Express.js, MapReduce, Hadoop, ElasticSearch, Spark, GraphQL",
+		title: "Data & Infrastructure",
+		desc: "SQL, Oracle, MongoDB, DynamoDB, Apache Solr, TigerGraph, Kafka, AWS, Docker, OAuth 2.0",
 	},
 	{
-		title: "Database Technologies",
-		desc: "MySQL, SQLite, MongoDB, Amazon DynamoDB, Databricks (Data Lakehouse), Amazon RDS, Spark",
-	},
-	{
-		title: "Cloud Technologies",
-		desc: "AWS (SageMaker, Lamda, DynamoDB, EC2, S3, Route53, IAM & more), Azure Cloud (Azure OpenAI)",
-	},
-	{
-		title: "Machine Learning",
-		desc: "PyTorch, TensorFlow, Keras, Sklearn, Pandas, Matplotlib, Hugging Face, GPT, Langchain, NLTK, spaCy",
-	},
-	{
-		title: "Data Science",
-		desc: "A/B testing, Statistics, Classification, Unsupervised Learning, Time Series Analysis, Hypothesis Testing",
-	},
-	{
-		title: "Tools & Technologies",
-		desc: "Git, Postman, Hadoop, MapReduce, Docker, MuleSoft, Kafka, Jenkins, Palantir Foundry, Kubernetes",
-	},
-	{
-		title: "Functional Skills",
-		desc: "Software Development, Web and Cloud Development, CI/CD, Agile-Scrum",
+		title: "AI & Agent Engineering",
+		desc: "LangGraph, MCP, LiteLLM, ReAct Agents, RAG, Structured Outputs, Human-in-the-Loop, LLM Evaluation",
 	}
 ];
 
 export const PROJECTS: Array<Project> = [
   {
+    id: 9,
+    title: "CleanRoom: Coding-Agent Patch Verifier",
+    keywords: "Python, MCP, LiteLLM, Docker, pytest",
+    github: "https://github.com/pranjal0207/CleanRoom",
+    manuscript: null,
+    points: [
+      "Built a deterministic, cheat-resistant verifier for AI coding agents (Python and pytest, no LLM judge): patches are graded in separate Docker workers with no network, seccomp and resource limits, and the verdict is computed outside the worker and fails closed",
+      "Built two process-isolated MCP servers on the official SDK (11 schema-validated tools, async verify API) so the agent cannot call the grader, smoke-tested them from Claude Code, and added a 213-line LiteLLM ReAct agent for Claude Sonnet 5.5 with offline tests only",
+      "Verified locally with a 23-fixture suite that caught or contained 22 of 22 scripted attacks (test edits, hardcoding, prompt injection, MCP misuse) and left the clean control unflagged, and caught a scripted cheater over MCP in 1.5 s with no API key",
+    ]
+  },
+  {
     id: 1,
-    title: "Real-Time Document Collaboration Service",
-    keywords: "Go, gRPC, WebSocket, AWS, Docker, Protocol Buffers",
+    title: "Real-Time Document Collaboration Platform",
+    keywords: "Go, gRPC, WebSocket, AWS, Docker, Protocol Buffers, Next.js",
     github: "https://github.com/pranjal0207/collaborative-doc-platform",
     manuscript: null,
     points: [
-      "Developed a real-time document editing platform with WebSocket communication for live updates and user synchronization",
-      "Implemented session management and document versioning, ensuring consistent data integrity across multiple users",
-      "Enhanced user experience by integrating gRPC and Protocol Buffers for efficient communication and DynamoDB for robust data storage",
-      "Utilized AWS EC2 for scalable deployment and Docker for containerization, ensuring high availability and portability of the service",
-      "Designed the system to handle concurrent user edits, minimizing conflicts and providing real-time conflict resolution",
-      "Improved document synchronization speed by 20% through optimized WebSocket handling and efficient data transmission protocols",
+      "Built a collaborative document editor in Go that streams edits and user activity over WebSocket connections to other connected users",
+      "Used gRPC and Protocol Buffers for service communication, stored documents in DynamoDB, and deployed the service in Docker on EC2",
     ]
   },
 	{
