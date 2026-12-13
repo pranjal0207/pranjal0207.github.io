@@ -1,0 +1,27 @@
+---
+import Layout from '../../layouts/Base.astro';
+import { getCollection } from 'astro:content';
+import { getFormattedDate } from '../../utils/date';
+
+const posts = (await getCollection('blog')).sort(
+  (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()
+);
+---
+
+<Layout title="Blog">
+	<h1 class="title">Blog ✍️</h1>
+
+	<p class="mb-4 sm:mb-8">Notes on software engineering and AI from the things I'm building.</p>
+
+	<ul class="space-y-4 sm:space-y-2">
+		{posts.map(post => (
+			<li>
+				<h2 class="sub-title">
+					<a href={`/blog/${post.slug}`}><u>{post.data.title}</u></a>
+				</h2>
+				<p>{getFormattedDate(post.data.pubDate)} · {post.data.tags.join(', ')}</p>
+				<p>{post.data.description}</p>
+			</li>
+		))}
+	</ul>
+</Layout>
