@@ -1,0 +1,24 @@
+---
+import Layout from '../../layouts/Base.astro';
+import { getCollection } from 'astro:content';
+import { getFormattedDate } from '../../utils/date';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('blog');
+  return posts.map(post => ({ params: { slug: post.slug }, props: { post } }));
+}
+
+const { post } = Astro.props;
+const { Content } = await post.render();
+---
+
+<Layout title={post.data.title} description={post.data.description}>
+	<article>
+		<h1 class="title">{post.data.title}</h1>
+		<p class="mb-4 sm:mb-8">{getFormattedDate(post.data.pubDate)}</p>
+		<div class="space-y-4">
+			<Content />
+		</div>
+		<p class="mt-8"><a href="/blog"><u>← Back to all posts</u></a></p>
+	</article>
+</Layout>
