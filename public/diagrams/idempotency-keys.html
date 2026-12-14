@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idempotency keys for agent tool calls</title>
+<style>
+  :root { --bg:#1e1e2e; --ink:#cdd6f4; --muted:#7f849c; --accent:#f9e2af; --ok:#a6e3a1; --box:#313244; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, sans-serif; }
+  .frame { width:760px; padding:24px; }
+  h1 { font-size:16px; margin:0 0 4px; }
+  p.hint { margin:0 0 14px; color:var(--muted); }
+  .lanes { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .node { background:var(--box); border:1px solid #45475a; border-radius:10px; padding:12px 8px; text-align:center; min-height:86px; transition:all .3s; }
+  .node small { display:block; color:var(--muted); margin-top:4px; font-size:12px; }
+  .node.on { border-color:var(--accent); box-shadow:0 0 0 3px rgba(249,226,175,.2); }
+  .node.hit { border-color:var(--ok); }
+  .log { margin-top:16px; background:#11111b; border-radius:8px; padding:12px; min-height:92px; font:12px/1.6 ui-monospace, monospace; white-space:pre-wrap; }
+  .controls { display:flex; gap:8px; margin-top:12px; align-items:center; }
+  button { background:var(--box); color:var(--ink); border:1px solid #585b70; border-radius:6px; padding:6px 12px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  select { background:var(--box); color:var(--ink); border:1px solid #585b70; border-radius:6px; padding:5px; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <h1>One tool call, retried</h1>
+  <p class="hint">Pick a scenario and step through. The key comes from the tool layer, never from the model.</p>
+  <div class="controls">
+    <select id="scenario">
+      <option value="first">First attempt succeeds</option>
+      <option value="retry">Timeout, then the agent retries</option>
+    </select>
+    <button id="step">Step</button>
+    <button id="reset">Reset</button>
+  </div>
+  <div class="lanes" style="margin-top:14px">
+    <div class="node" id="n0">Agent<small>wants refund</small></div>
+    <div class="node" id="n1">Tool layer<small id="key">key = run+step+tool</small></div>
+    <div class="node" id="n2">Key store<small id="seen">not seen</small></div>
+    <div class="node" id="n3">Side effect<small id="effect">not run</small></div>
+  </div>
+  <div class="log" id="log">Press Step.</div>
+</div>
+<script>
+  const steps = {
+    first: [
+      ["n0","Agent sends refund request for step 4."],
+      ["n1","Tool layer derives key: run-42/step-4/refund."],
+      ["n2","Store lookup: key unseen. Mark in-progress."],
+      ["n3","Refund runs once. Store the result against the key."],
+    ],
+    retry: [
+      ["n0","Agent sends refund request for step 4."],
+      ["n1","Tool layer derives key: run-42/step-4/refund."],
+      ["n2","Key unseen. Mark in-progress."],
+      ["n3","Refund runs. Response lost in a timeout."],
+      ["n0","Agent retries the same step. Model cannot change the key."],
+      ["n1","Same key derived: run-42/step-4/refund."],
+      ["n2","Key found with status done. Return stored result."],
+      ["n3","No second refund. Only one side effect."],
+    ],
+  };
+  let i = 0, current = steps.first;
+  const log = document.getElementById("log");
+  const ids = ["n0","n1","n2","n3"];
+  function reset() {
+    i = 0; current = steps[document.getElementById("scenario").value];
+    ids.forEach(id => document.getElementById(id).className = "node");
+    document.getElementById("seen").textContent = "not seen";
+    document.getElementById("effect").textContent = "not run";
+    log.textContent = "Press Step.";
+  }
+  document.getElementById("reset").onclick = reset;
+  document.getElementById("scenario").onchange = reset;
+  document.getElementById("step").onclick = () => {
+    if (i >= current.length) { log.textContent += "\n-- end. One side effect in total."; return; }
+    const [id, text] = current[i++];
+    ids.forEach(x => document.getElementById(x).classList.remove("on"));
+    const el = document.getElementById(id);
+    el.classList.add("on");
+    if (id === "n2" && text.includes("done")) { el.classList.add("hit"); document.getElementById("seen").textContent = "seen: done"; }
+    if (id === "n2" && text.includes("in-progress")) document.getElementById("seen").textContent = "unseen, in-progress";
+    if (id === "n3" && !text.includes("No second")) document.getElementById("effect").textContent = "ran once";
+    if (id === "n3" && text.includes("No second")) document.getElementById("effect").textContent = "still one";
+    log.textContent = (i === 1 ? "" : log.textContent + "\n") + "> " + text;
+  };
+</script>
+</body>
+</html>

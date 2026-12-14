@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shipping prompt changes behind feature flags</title>
+<style>
+  :root { --bg:#1e1e2e; --ink:#cdd6f4; --muted:#7f849c; --v1:#89b4fa; --v2:#f38ba8; --box:#313244; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, sans-serif; }
+  .frame { width:760px; padding:24px; }
+  h1 { font-size:16px; margin:0 0 4px; }
+  p.hint { margin:0 0 14px; color:var(--muted); }
+  .row { display:flex; align-items:center; gap:14px; }
+  .bar { position:relative; height:34px; flex:1; background:var(--box); border-radius:8px; overflow:hidden; }
+  .seg { position:absolute; top:0; bottom:0; transition:width .3s; display:flex; align-items:center; justify-content:center; font-size:12px; color:#11111b; font-weight:600; }
+  .v1 { background:var(--v1); left:0; }
+  .v2 { background:var(--v2); right:0; }
+  label { display:block; margin-top:16px; color:var(--muted); }
+  input[type=range] { width:100%; accent-color:var(--v2); }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:16px; }
+  .stat { background:var(--box); border-radius:8px; padding:10px; }
+  .stat b { display:block; font-size:20px; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .log { margin-top:14px; background:#11111b; border-radius:8px; padding:10px; font:12px/1.5 ui-monospace, monospace; color:var(--muted); min-height:54px; }
+  .tag { display:inline-block; padding:1px 6px; border-radius:4px; font-size:11px; color:#11111b; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <h1>Rolling out a prompt behind a flag</h1>
+  <p class="hint">Drag the slider to send more traffic to prompt v2. Every call logs its version.</p>
+  <div class="row">
+    <span class="tag" style="background:var(--v1)">v1</span>
+    <div class="bar">
+      <div class="seg v1" id="seg1" style="width:95%">most traffic</div>
+      <div class="seg v2" id="seg2" style="width:5%"></div>
+    </div>
+    <span class="tag" style="background:var(--v2)">v2</span>
+  </div>
+  <label for="pct">Share of traffic on v2: <b id="pctLabel">5%</b></label>
+  <input type="range" id="pct" min="0" max="100" value="5">
+  <div class="stats">
+    <div class="stat"><b id="calls">0</b><span>calls on v2 (of 1,000)</span></div>
+    <div class="stat"><b id="logged">1,000</b><span>logged with a version</span></div>
+    <div class="stat"><b id="rollback">1 step</b><span>to roll back (flag flip)</span></div>
+  </div>
+  <div class="log" id="log">Simulated: 1,000 requests, each routed by a stable hash of the user id.</div>
+</div>
+<script>
+  const pct = document.getElementById("pct");
+  function render() {
+    const p = Number(pct.value);
+    document.getElementById("pctLabel").textContent = p + "%";
+    document.getElementById("seg1").style.width = (100 - p) + "%";
+    document.getElementById("seg2").style.width = p + "%";
+    const n = Math.round(1000 * p / 100);
+    document.getElementById("calls").textContent = n.toLocaleString();
+    document.getElementById("logged").textContent = "1,000";
+    document.getElementById("log").textContent =
+      p === 0 ? "All traffic on v1. Nothing to compare yet."
+      : p < 20 ? "Small canary. Watch the rubric score and user edits before widening."
+      : p < 100 ? "Wider rollout. Compare latency and token cost per version."
+      : "Full rollout. Keep v1 deployable until the next release.";
+  }
+  pct.addEventListener("input", render);
+  render();
+</script>
+</body>
+</html>
