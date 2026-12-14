@@ -19,23 +19,10 @@ The fix is to give prompts the same delivery path as code: versioned, reviewed, 
 
 ## Components
 
-```
-   ┌──────────────┐     ┌──────────────┐
-   │ Prompt       │     │ Flag service │
-   │ registry     │     │ (rollout %)  │
-   └──────┬───────┘     └──────┬───────┘
-          │ version record     │ percent, stage
-          ▼                    ▼
-   ┌────────────────────────────────┐      ┌───────────────┐
-   │ Prompt client                  │─────►│ Model provider│
-   │  route → render → call → log   │      └───────────────┘
-   └──────────────┬─────────────────┘
-                  │ prompt_version, latency, tokens, output id
-                  ▼
-           ┌──────────────┐     ┌──────────────┐
-           │ Telemetry    │────►│ Eval gate    │
-           └──────────────┘     └──────────────┘
-```
+<figure>
+<img src="/diagrams/prompt-architecture.svg" alt="Architecture: registry and flag service feed a prompt client that calls the model and logs to telemetry, which feeds an eval gate" style="width:100%;border-radius:8px">
+<figcaption>Architecture. One client is the only caller of the model; telemetry and the eval gate close the loop back to the flag.</figcaption>
+</figure>
 
 - **Registry.** Prompts are immutable records. Editing creates a new version.
 - **Flag service.** Holds the rollout percentage and stage for each prompt name.
@@ -75,13 +62,17 @@ def choose_version(user_id, prompt_name, flag) -> int:
 
 Two properties matter here. The same user always gets the same bucket, so their experience is consistent. Including the prompt name in the hash means the same users are not always the canary for every prompt. Raising `percent` from 5 to 20 keeps the original 5% in the canary, so their data stays comparable across stages.
 
+<figure>
+<img src="/diagrams/prompt-routing.svg" alt="Three rollout stages over hash buckets 0 to 99 showing the canary only grows" style="width:100%;border-radius:8px">
+<figcaption>Stable routing. A user's bucket never changes, so raising the percentage only adds users to the canary.</figcaption>
+</figure>
+
 ## The rollout state machine
 
-```
-DRAFT ──eval gate pass──► CANARY 5% ──metrics ok──► CANARY 25% ──metrics ok──► ROLLED_OUT
-  │                          │                          │
-  └── eval gate fail         └── guardrail breach ──────┴──► ROLLBACK (flag to stable)
-```
+<figure>
+<img src="/diagrams/prompt-rollout.svg" alt="Rollout state machine from draft through canary stages to rolled out, with automatic rollback" style="width:100%;border-radius:8px">
+<figcaption>Rollout stages. Advancing needs the eval gate and live metrics; a guardrail breach rolls back automatically.</figcaption>
+</figure>
 
 - Advancing a stage requires two checks: the offline eval gate on the candidate, and live metrics for the current stage held for a minimum window.
 - A guardrail breach drops the flag back to the stable version automatically. Do not wait for a human to read a dashboard.
@@ -132,7 +123,3 @@ For this to work, three things must hold:
 
 A prompt is part of the program's behaviour. Give it an immutable version, a stable router, a gated rollout with automatic rollback, and logs that name the version. The flag is what makes a bad prompt a minor incident rather than a redeploy.
 
-<figure>
-<a href="/diagrams/prompt-flags.html"><img src="/diagrams/prompt-flags.png" alt="Diagram: prompt-flags" style="width:100%;border-radius:8px"></a>
-<figcaption>Interactive version: <a href="/diagrams/prompt-flags.html"><u>open the diagram</u></a></figcaption>
-</figure>
