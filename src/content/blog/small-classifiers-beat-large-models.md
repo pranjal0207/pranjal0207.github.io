@@ -23,15 +23,25 @@ Many classification jobs need none of that. Routing a support ticket, filtering 
 - You have no labelled data and need an answer while you collect some.
 
 <figure>
-<a href="/diagrams/classifier-fallback.html"><img src="/diagrams/classifier-fallback.png" alt="Diagram: classifier-fallback" style="width:100%;border-radius:8px"></a>
-<figcaption>Interactive version: <a href="/diagrams/classifier-fallback.html"><u>open the diagram</u></a></figcaption>
+<img src="/diagrams/classifier-decision.svg" alt="Decision tree for choosing between a language model and a small classifier" style="width:100%;border-radius:8px">
+<figcaption>Decision guide. Three questions separate the jobs a small classifier should take from the ones that should stay with a language model.</figcaption>
 </figure>
 
 ## A practical path
 
 Start with the language model. Use it to label a sample of real inputs. Check those labels by hand on a subset. Then train a simple model, such as logistic regression on text embeddings or a small fine-tuned encoder, and measure it on a held-out set.
 
+<figure>
+<img src="/diagrams/classifier-loop.svg" alt="Loop from labelling with an LLM through training, measuring and deploying, then re-measuring on fresh data" style="width:100%;border-radius:8px">
+<figcaption>Development loop. The large model labels and explores; the small model runs.</figcaption>
+</figure>
+
 Keep the language model as a fallback for low-confidence cases. Route only the uncertain inputs to it. This keeps most traffic on the cheap path and gives you a way to handle new cases.
+
+<figure>
+<img src="/diagrams/classifier-architecture.svg" alt="Cascade architecture: classifier first, language model for low-confidence inputs, fallback answers feed retraining" style="width:100%;border-radius:8px">
+<figcaption>Cascade. Confident inputs stay on the cheap path; uncertain ones go to the model and become new training data.</figcaption>
+</figure>
 
 ## Where it goes wrong
 

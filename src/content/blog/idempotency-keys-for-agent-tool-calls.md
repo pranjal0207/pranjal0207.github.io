@@ -19,6 +19,11 @@ This post describes a design that moves the protection out of the model and into
 - A retry with the same key but different arguments is rejected, because that is a bug in the caller.
 - Keys expire, so storage does not grow without bound.
 
+<figure>
+<img src="/diagrams/idempotency-architecture.svg" alt="Architecture: the agent calls a trusted tool layer that derives the key, checks the store and calls the provider with the key" style="width:100%;border-radius:8px">
+<figcaption>Architecture. Key derivation and enforcement sit in trusted code, between the model and the provider.</figcaption>
+</figure>
+
 ## Deriving the key
 
 The key identifies the logical operation, not the attempt. Derive it from values the runtime controls:
@@ -48,14 +53,10 @@ One table, keyed by the idempotency key:
 
 ## State machine
 
-```
-            acquire
-  (none) ───────────► IN_PROGRESS ──side effect ok──► DONE
-                          │  │                          │
-          lease expired   │  └──side effect error──► FAILED
-          (take over)     ▼
-                      IN_PROGRESS (new owner)
-```
+<figure>
+<img src="/diagrams/idempotency-states.svg" alt="State machine for an idempotency record with the behaviour of a duplicate call in each state" style="width:100%;border-radius:8px">
+<figcaption>Record lifecycle. The status of the row decides what any later call with the same key does.</figcaption>
+</figure>
 
 - A row in `DONE` is replayed: return `response`.
 - A row in `IN_PROGRESS` with an unexpired lease is a concurrent duplicate: return a retryable "in progress" error, not a second execution.
@@ -88,6 +89,11 @@ Two details carry most of the weight.
 - **Pass the key downstream.** If the external provider supports its own idempotency header, send the same key. Then a crash between the provider's action and `mark_done` is still safe.
 - **`acquire` must be atomic.** Use an insert with a unique constraint, or a conditional update. A read followed by a write is a race between two workers.
 
+<figure>
+<img src="/diagrams/idempotency-crash-sequence.svg" alt="Sequence diagram of a crash after the provider charged and a retry that reuses the key" style="width:100%;border-radius:8px">
+<figcaption>The hard case: a crash after the side effect. Passing the key downstream is what prevents the second charge.</figcaption>
+</figure>
+
 ## Failure modes
 
 | failure | what happens | defence |
@@ -117,7 +123,3 @@ Test the state machine, not the model. Three cases cover most of the risk:
 
 Retries are part of every distributed system, and agents retry more than most callers. Put the key in the tool layer, derive it from values the runtime owns, make acquisition atomic, and let the store, not the model, decide whether an operation has already happened.
 
-<figure>
-<a href="/diagrams/idempotency-keys.html"><img src="/diagrams/idempotency-keys.png" alt="Diagram: idempotency-keys" style="width:100%;border-radius:8px"></a>
-<figcaption>Interactive version: <a href="/diagrams/idempotency-keys.html"><u>open the diagram</u></a></figcaption>
-</figure>
