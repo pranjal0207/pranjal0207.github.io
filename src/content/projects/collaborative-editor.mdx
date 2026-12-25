@@ -2,7 +2,7 @@
 title: "Collaborative editor: who orders the edits"
 thesis: "In a collaborative editor the hard question is not transport but who decides the order of concurrent edits; this prototype had no answer, and the page works out what the answer costs."
 description: "A Go and gRPC document platform with a websocket fan-out, read as a design review: a lost-update race, a version counter that turns silent overwrites into conflicts, and a proposed ownership lease with fencing token and sequenced operations."
-finding: "Reading the code found a lost-update race and several wiring bugs. On a local branch I added a version check, with race-tested conflict detection."
+finding: "Reading the code found a lost-update race and several wiring bugs. On local branches I added a version check, and a seeded simulation of the lease design that finds a stale-owner write on seed 1 with fencing off and none in 10,000 seeds with it on."
 status: prototype
 order: 2
 stack: ["Go", "gRPC", "Protocol Buffers", "gorilla/websocket", "gorilla/mux", "AWS DynamoDB"]
@@ -123,6 +123,24 @@ The proto gained `base_version` on the sync request and `version` on the join an
 
 What this does not do matters as much. It detects a lost update and does not merge it, so two people typing at once now see errors instead of silent loss. The version lives in memory and resets when the service restarts. The persist goroutine can still land out of order. A client that sends base version 0 against a document at version 5 gets a conflict, which is intended. I did not run the service, the gateway, the gRPC calls or the websocket path, because they need AWS.
 
+<Status kind="measured" /> **A simulation of the lease design.** The second layer, ownership as a lease with a fencing token, is argued below as a proposal. I did not build it into the service, which needs DynamoDB. I did model it, on a second local branch (`fencing-sim`, on top of the first). It is a pure Go package, `collaboration-service/lease`, with a virtual clock, an in-memory store that applies the commit rule (accept `append(seq, token)` only if the token is at or above the floor and the sequence is the next one), three simulated nodes, and a seeded scheduler that makes nodes pause past their lease and messages arrive late. After every step it checks three things: no accepted write carries a token below the floor, the log has no gaps, and tokens in the log never go down.
+
+With the fencing check off, seed 1 breaks the first invariant, and the trace says why:
+
+```
+t=057 n2 acquires lease token=2
+t=068 n1 acquires lease token=3 until t=78, floor=3
+t=072 n2 pauses until t=100 (believes lease ends t=67)
+t=101 n2 wakes still believing it owns the doc (token 2)
+t=101 n2 sends append(seq=9 tok=2) delay=1
+t=102 store: append(seq=9 tok=2) from n2 ACCEPTED (floor=3)
+t=102 VIOLATION inv1: accepted token 2 below floor 3
+```
+
+Running the same seed again gives a byte-identical trace, which is the point of seeding it: a failure is a number you can replay (`LEASE_SEED=1 LEASE_FENCING=off`). With the check on, the same stale append is rejected as "token below floor", and seeds 1 to 10,000 run with no violation, with the race detector on. Both are tests, and both pass.
+
+Read this result at its real size. It is a model of my own design, run against my own store, so it shows that the design's rule does what I claim and that the invariants and scheduler can find the failure when the rule is missing. It does not show that DynamoDB behaves this way. With fencing on, the first invariant holds almost by construction, because the store applies the same predicate; the more informative result is that the other two hold under pauses and delays. The sequence check stays on in the fencing-off run, so a node working from a stale cached sequence would often be caught by it alone, and the failure needs a stale node that reads a fresh head. I did not sweep the parameters (three nodes, short lease, frequent pauses, so violations are common). Not modelled: node crashes, lost messages, clock skew, handoff, and `TransactWriteItems`.
+
 ## What I would build next
 
 <Proposal
@@ -152,7 +170,7 @@ The reason to keep going is item 4 of the table. Detecting conflicts is cheap an
 >
 Routing a document id to a node by hash is the easy part and it is not the point. The hard part is that during a membership change two nodes disagree about who owns the document for a while, and a node that was paused for a long garbage collection cannot know that time passed. If correctness depends on each node's belief, two writers will eventually both commit.
 
-So the design stores ownership as a row: owner, expiry, and a token that increases on every acquisition. A commit writes the log entry and checks, in the same transaction, that the lease row still holds the committer's token. Sketch, not run: a `TransactWriteItems` with a condition check on the lease row and a put on the log item with `attribute_not_exists` on the sequence number.
+So the design stores ownership as a row: owner, expiry, and a token that increases on every acquisition. A commit writes the log entry and checks, in the same transaction, that the lease row still holds the committer's token. Sketch, not run against DynamoDB: a `TransactWriteItems` with a condition check on the lease row and a put on the log item with `attribute_not_exists` on the sequence number. The rule itself is simulated in the section above.
 
 <Figure src="/diagrams/collab-lease-fencing.svg" alt="Sequence: node A holds token 7 and stalls, node B acquires token 8, A's late commit with token 7 is rejected by the store" caption="A handoff in which the old owner is wrong about being the owner. The store, not the node, rejects the late commit." kind="proposed" />
 
@@ -188,6 +206,7 @@ The order matters. The first proposal is a few days of work and removes silent l
     "Ran a six-line Go program (Go 1.22.5) that registers /ws twice on the default ServeMux: the second call panics with a pattern conflict.",
     "Ran a copy of the collaboration-service Document struct through the aws-sdk-go-v2 attributevalue unmarshaller, with the module versions pinned in collaboration-service/go.mod: DocumentID stays empty without dynamodbav tags, and a nil item map returns no error.",
     "Searched the repo: one ListenAndServe (gateway, :8080); SessionId appears only in the collaboration handler that returns it; no JWT parsing anywhere.",
+    "On the local branch fencing-sim (not pushed; one commit, f455d98, on top of sequenced-sync), ran: cd collaboration-service && go vet ./... && go test -race -count=1 -ldflags=-linkmode=external -v ./lease/ . Both tests pass: with fencing off the first failing seed is 1 and replays identically; with fencing on seeds 1 to 10,000 raise no violation (about 4 s).",
     "On the local branch sequenced-sync (not pushed, not merged; commits 84c84ac, ec8caeb, 2a4bb10, 33754e0), ran: cd collaboration-service && go vet ./... && go test -race -count=1 -ldflags=-linkmode=external -v ./ordering/ and saw four tests pass. The -linkmode=external flag is needed on this machine because the default test binary crashes with a dyld missing LC_UUID error under Go 1.22.5 on a new macOS.",
   ]}
   notRun={[
@@ -195,7 +214,7 @@ The order matters. The first proposal is a few days of work and removes silent l
     "The public repo was not compiled by me.",
     "The suspicion that ADD with a list value fails in UpdateItem is unrun.",
     "The branch has no durable version, no ordering of the persist goroutine, and no merge of concurrent edits.",
-    "Everything under What I would build next is a design, not code. The Go sketch is unrun.",
+    "The lease simulation is a model with an in-memory store and virtual time. It is not wired into the service, was not run against DynamoDB, and does not cover crashes, lost messages, clock skew or handoff. The other two Proposal sections and every Go sketch under What I would build next are designs, not code.",
     "The OT versus CRDT comparison is argued from the design, with no benchmark and no prototype.",
     "The cost of dialling a new gRPC client per request was not measured.",
   ]}

@@ -2,7 +2,7 @@
 title: "StreamCraft: who may see which video"
 thesis: "In a video platform the interesting design is the access-control surface, not the storage: three roles, a moderation state and signed URLs together decide who sees what, and that rule needs one home."
 description: "A code review of StreamCraft, a three-role video platform on Express, MongoDB and S3. It traces the visibility rule, the upload and playback paths, and what I would change first."
-finding: "The rules for who may see which video are spread across the code. The page proposes one policy function and an explicit moderation state machine."
+finding: "Delete is three writes with no record, so four of six crash points orphan data; an outbox repairs all 12 injected crash points in tests against fakes, not wired in. The access rules for who may see which video are spread across the code."
 status: prototype
 order: 4
 stack: ["Express", "Node.js", "MongoDB", "Mongoose", "AWS S3", "multer-s3", "JWT", "bcrypt", "React", "TypeScript", "Redux"]
@@ -144,6 +144,23 @@ return allowedVideoExtensions.includes(extension);
 
 The list holds full MIME types such as `video/mp4`, but the code splits the string on a dot and takes the last piece. For every type in the list there is no dot, so the split returns the whole string and the check works by accident. The accident has a cost. A declared type of `x.video/mp4` becomes `video/mp4` and passes. And in any case the value is the `Content-Type` the client declared for that part, not something the server looked at.
 
+### Delete
+
+`deleteVideo` (`src/controllers/video.js`) is three writes in a row: remove the id from the uploader's list (`user.save()`), delete the `Video` row (`Video.deleteOne`), then delete the S3 folder (`deleteFolderFromS3`). Nothing records that a delete was started, so a crash or an S3 error between steps leaves a state the code cannot finish. I modelled it. A crash point after any of the three writes, or before it, leaves one of these:
+
+| Crash lands | What is left |
+| --- | --- |
+| Before the first write | Nothing changed |
+| After the reference is removed, before the row is deleted | Row and bytes, no reference |
+| After the row is deleted, before S3 | Bytes with no row |
+| After S3 | Fully deleted |
+
+Four of the six crash points leave orphans. The worse part is the retry. If S3 fails after the row is gone, the handler returns 500, and the user's next attempt gets 403 because the reference they would need was already removed. The bytes are then orphaned for good.
+
+I built the repair as a pattern, not a framework. A small module, `src/services/videoDeletion.js` (29 lines, no mongoose or AWS imports), writes an intent record in state DELETING first, then runs idempotent steps (remove the reference, delete the row, delete the S3 prefix, mark the intent done), and a `resume()` drains any intent that did not finish. The tests inject a crash before and after each of the six port calls, 12 points in all. At every one, `resume()` ends with the video fully deleted (or untouched when the crash came before the intent existed), and a second `resume()` changes nothing. A concurrent double delete returns `deleted` to one caller and `already-deleting` to the other, with no error and nothing left over. A non-owner gets `forbidden` and nothing is written.
+
+<Status kind="measured" /> All four tests pass with `node --test`, against in-memory fakes for the store, the object store and the intent record. The real `deleteVideo` still has the old behaviour, because wiring this in needs a Mongo intent model with a unique index, two adapters and a `resume()` call at startup, which is more than a small diff. `resume()` is serial with no lease, so two resumers could repeat steps, which is safe only because every step is idempotent. Dependants such as comments are not deleted by the old code or the new. The injector models a crash between port calls, not inside one, and `deleteFolderFromS3` is itself a list-then-delete sequence that I treated as one call.
+
 ## Where it breaks
 
 I verified each item below by reading the file named. Three I also reproduced in a scratch directory outside the repo; those are marked.
@@ -155,6 +172,7 @@ I verified each item below by reading the file named. Three I also reproduced in
 - **Moderation is a toggle** (`src/controllers/video.js`). Two moderators acting together can undo each other. `moderatedVideos` gets a duplicate entry on every flip. The `moderated` check exists on the two single-video reads, the list reads, and the uploader's list. It does not exist on `likeVideo`, `addComment`, `getComments` or `getWatchedVideos`, so a hidden video keeps its comments and likes reachable by id, and stays in watch history.
 - **A signed URL outlives a takedown** (`src/services/s3/get.js`). The URL lasts 3600 seconds and nothing can revoke it. A moderator hides a video and anyone holding a fresh URL keeps playing it for up to an hour.
 - **Upload has no limits or role check** (`src/services/s3/upload.js`, `src/routes/video.js`). The multer options are `fileFilter` and `storage` only, with no `limits`. The route uses `verifyToken`, not a role check, so a consumer's token can write to S3 and only then gets "UploaderUser not found" from the controller. A file that fails the filter is dropped without an error, and the `Video` row is still created. An unknown `tagName` makes `tag.tagId` throw after the bytes are stored and after `uploadedVideos` was saved. Each of these leaves an orphan.
+- **Server errors reach the client as an empty object** (`src/controllers/*.js`). Thirteen `catch` blocks end in `res.status(500).json({ error: error })`. An `Error` object has no enumerable properties, so it serialises as `{}` (I checked that in Node). The client gets a 500 with nothing to show for it, and the handler logs nothing.
 - **History grows without bound and `views` never moves** (`src/controllers/video.js`). Every consumer view appends to `viewHistory`, with duplicates, in a document that is loaded and saved whole. I found no code that increments `Video.views`.
 - **Role gating in the client is cosmetic** (`src/pages/UploadVideo/index.tsx`, `Video.tsx`). The upload form and the FLAG button check the role from the persisted store. That is fine for layout, but the server must not rely on it, and as above the upload route does. The upload form also has a small bug: the "Movies" option has the value `Music`, and the tag state starts as an empty string, so a user who never touches the dropdown sends no tag.
 
@@ -210,7 +228,9 @@ The flow is in the diagram. The server cannot trust the declared type and size, 
     "Ran multer 1.x with the real verifyToken in the scratch app and a stand-in storage engine that mimics upload.js. A multipart field named id survived when no file was accepted. With a file accepted and the field after it, id became an array of the token id and the client value.",
     "Ran the mime.split on a dot logic in Node: video/mp4 stays video/mp4, x.video/mp4 becomes video/mp4 and passes, video/mp4 with a codecs parameter becomes 42E01E and fails.",
     "Printed the http server defaults on the local Node v20.4.0: requestTimeout 300000 ms.",
-    "Counted with grep: 23 lines mention req.body.id or req.body.type; 5 are in the middleware, 18 elsewhere."
+    "Counted with grep: 23 lines mention req.body.id or req.body.type; 5 are in the middleware, 18 elsewhere.",
+    "On the local branch delete-outbox (not pushed; one commit), ran node --test test/videoDeletion.test.js: 4 tests pass. Cited the order of writes in the real deleteVideo (user.save, Video.deleteOne, deleteFolderFromS3) from src/controllers/video.js.",
+    "Counted the catch blocks that return { error: error } with grep (13) and confirmed in Node that an Error serialises to {}."
   ]}
   estimates={[
     "The 2 GiB, 300 s, 6.8 MiB/s and 55 Mbit/s figures are arithmetic on one illustrative file size, not a measurement of this app.",
@@ -221,7 +241,8 @@ The flow is in the diagram. The server cannot trust the declared type and size, 
     "I did not run StreamCraft end to end. It needs AWS credentials, an S3 bucket and MongoDB, and I used none of them.",
     "I did not run the registration path; the ReferenceError is from reading login.js.",
     "I did not test real S3 behaviour: signed URL expiry, multer-s3 streaming, memory use during upload, or delete by prefix.",
-    "Nothing in the proposals is built: not canView, not the state machine, not req.auth, not presigned multipart. The sketch in the first proposal is unrun.",
+    "The delete outbox is tested only against in-memory fakes. It is not wired into the real route, and nothing ran against MongoDB or S3, including the unique index and the S3 list-then-delete behaviour it would rely on.",
+    "Nothing else in the proposals is built: not canView, not the state machine, not req.auth, not presigned multipart. The sketch in the first proposal is unrun.",
     "The server has no test files and its test script starts nodemon; the client has only the default App.test.tsx, which I did not run."
   ]}
 />
