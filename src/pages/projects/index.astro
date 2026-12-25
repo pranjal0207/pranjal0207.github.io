@@ -1,6 +1,7 @@
 ---
 import Layout from '../../layouts/Base.astro';
-import Status from '../../components/project/Status.astro';
+import ProjectCard from '../../components/project/ProjectCard.astro';
+import Legend from '../../components/project/Legend.astro';
 import { getCollection } from 'astro:content';
 import { ALSO_BUILT } from '../../consts';
 
@@ -14,20 +15,10 @@ const projects = (await getCollection('projects')).sort((a, b) => a.data.order -
 		Four systems, written up the way I would review them: the design decision at the centre, the alternatives I
 		rejected, what each choice costs, and where it breaks. Anything that is not built is labelled as a proposal.
 	</p>
-	<p class="legend"><Status kind="built" /> complete for its purpose. <Status kind="prototype" /> works in part, with the gaps written up on the page.</p>
+	<Legend />
 
 	<ul class="grid gap-4 md:grid-cols-2">
-		{projects.map((p, i) => (
-			<li class="proj-card">
-				{i === 0 && <p class="start-here">START HERE</p>}
-				<h2 class="sub-title">
-					<a href={`/projects/${p.slug}`}><u>{p.data.title}</u></a>
-				</h2>
-				<p class="mb-2"><Status kind={p.data.status} /> <span class="proj-stack">{p.data.stack.join(' · ')}</span></p>
-				<p class="proj-thesis">{p.data.thesis}</p>
-				<p class="proj-finding mt-2"><strong>Finding:</strong> {p.data.finding}</p>
-			</li>
-		))}
+		{projects.map((p, i) => <ProjectCard project={p} startHere={i === 0} heading="h2" />)}
 	</ul>
 
 	<h2 class="sub-title mt-10">Also built</h2>

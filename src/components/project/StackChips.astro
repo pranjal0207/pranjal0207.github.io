@@ -1,0 +1,19 @@
+---
+// The first six stack tags; the rest sit behind a native <details>.
+interface Props {
+  stack: string[];
+}
+const { stack } = Astro.props;
+const shown = stack.slice(0, 6);
+const rest = stack.slice(6);
+const chip = 'inline-block border border-accent-2 px-1.5 text-xs';
+---
+<div class="flex flex-wrap items-start gap-1">
+  {shown.map((s) => <span class={chip}>{s}</span>)}
+  {rest.length > 0 && (
+    <details class="text-xs">
+      <summary class="cursor-pointer px-1.5 underline">+{rest.length} more</summary>
+      <div class="mt-1 flex flex-wrap gap-1">{rest.map((s) => <span class={chip}>{s}</span>)}</div>
+    </details>
+  )}
+</div>

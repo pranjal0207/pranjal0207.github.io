@@ -1,0 +1,28 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import Status from './Status.astro';
+import StackChips from './StackChips.astro';
+
+interface Props {
+  project: CollectionEntry<'projects'>;
+  brief?: boolean; // home page: one outcome and one caveat
+  startHere?: boolean;
+  heading?: 'h2' | 'h3';
+}
+const { project, brief = false, startHere = false, heading: Heading = 'h3' } = Astro.props;
+const { title, status, origin, plain, stack, thesis, finding, inShort } = project.data;
+// Shorten the finding only when a separate caveat is there to replace the dropped sentences.
+const short = brief && plain && inShort;
+---
+<li class="proj-card">
+  {startHere && <p class="start-here">START HERE</p>}
+  <Heading class="mb-1">
+    <a href={`/projects/${project.slug}`}><u class="font-bold">{title}</u></a> <Status kind={status} />
+  </Heading>
+  {origin && <p class="mb-1 text-xs">{origin}</p>}
+  {plain && <p class="mb-2">{plain}</p>}
+  <StackChips stack={stack} />
+  {(!plain || !brief) && <p class="proj-thesis mt-2">{thesis}</p>}
+  <p class="proj-finding mt-2"><strong>Finding:</strong> {short ? finding.split(/(?<=\.)\s/)[0] : finding}</p>
+  {short && <p class="proj-finding mt-1"><strong>Not proven:</strong> {inShort.unproven}</p>}
+</li>
