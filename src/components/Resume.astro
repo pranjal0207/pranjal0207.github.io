@@ -8,7 +8,7 @@ const { href, class: className, ...props } = Astro.props;
 ---
 
 <a href={href} class:list={[className]} {...props} target="_blank" rel="noopener noreferrer">
-	Resume
+	Resume<span aria-hidden="true"> ↗</span><span class="sr-only"> (opens in a new tab)</span>
 </a>
 
 <style>

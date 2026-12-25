@@ -9,7 +9,9 @@ export async function getStaticPaths() {
 }
 
 const { project } = Astro.props;
-const { Content } = await project.render();
+const { Content, headings } = await project.render();
+const toc = headings.filter((h) => h.depth === 2);
+const minutes = Math.max(1, Math.round(project.body.split(/\s+/).length / 200));
 ---
 
 <Layout title={project.data.title} description={project.data.description}>
@@ -19,9 +21,19 @@ const { Content } = await project.render();
 			<Status kind={project.data.status} />
 			<span class="proj-stack">{project.data.stack.join(' · ')}</span>
 			{project.data.repo && <> · <a href={project.data.repo} target="_blank" rel="noopener noreferrer"><u>Code</u></a></>}
+			<span class="proj-stack"> · about {minutes} min read</span>
 		</p>
-		<p class="proj-thesis mb-4 sm:mb-8">{project.data.thesis}</p>
-		<div class="space-y-4">
+		<p class="proj-thesis mb-4 sm:mb-8" style="max-width:80ch">{project.data.thesis}</p>
+		<p class="proj-finding mb-4 sm:mb-8"><strong>Finding:</strong> {project.data.finding}</p>
+		{toc.length > 1 && (
+			<nav class="toc" aria-label="On this page">
+				<strong>On this page</strong>
+				<ol>
+					{toc.map((h) => <li><a href={`#${h.slug}`}><u>{h.text}</u></a></li>)}
+				</ol>
+			</nav>
+		)}
+		<div class="space-y-4 project-prose">
 			<Content />
 		</div>
 		<p class="mt-8"><a href="/projects"><u>← All projects</u></a></p>

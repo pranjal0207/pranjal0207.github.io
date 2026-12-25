@@ -17,6 +17,7 @@ const projects = defineCollection({
   schema: z.object({
     title: z.string(),
     thesis: z.string(),
+    finding: z.string(),
     description: z.string(),
     status: z.enum(['built', 'prototype']),
     order: z.number(),

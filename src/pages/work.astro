@@ -7,21 +7,23 @@ import { WORK_EXPERIENCE } from 'src/consts';
 <Layout
 	title="Work Experience"
 >
-	<h1 class="title">Work Experience 💻</h1>
+	<h1 class="title">Work Experience</h1>
 
-    <p class="mb-4 sm:mb-8">From classrooms to coding cubicles: Here's where all I've left my codeprint!</p>
+    <p class="mb-4 sm:mb-8">Where I have worked, newest first.</p>
 	
         {WORK_EXPERIENCE.map(job => (
-            <p>
-            <ul class="space-y-4 sm:space-y-2" id={job.id.toString()}> 
-                <li> <h1 class="sub-title">{job.position} @ <u><a href={job.compnay_link} target="_blank" rel="noopener noreferrer" >{job.company}</a> </u></h1></li>
-                <u>Technologies:</u> {job.technologies}
+            <>
+            <div id={job.id.toString()} class="mb-8" style="max-width:90ch">
+                <h2 class="sub-title">{job.position} @ <u><a href={job.compnay_link} target="_blank" rel="noopener noreferrer" >{job.company}</a> </u></h2>
+                <p class="mb-2"><strong>Technologies:</strong> {job.technologies}</p>
+                <ul class="list-disc pl-5 space-y-2">
                 {job.points.map(point => (
-                    <li>• {point}</li>
+                    <li>{point}</li>
                 ))}
-            </ul> <br></br></p>
-        ))} 
-    </p>
+                </ul>
+            </div>
+            </>
+        ))}
     
 </Layout>
 

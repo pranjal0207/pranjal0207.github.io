@@ -9,14 +9,14 @@ const posts = (await getCollection('blog')).sort(
 ---
 
 <Layout title="Blog">
-	<h1 class="title">Blog ✍️</h1>
+	<h1 class="title">Blog</h1>
 
 	<p class="mb-4 sm:mb-8">Notes on software engineering and AI from the things I'm building.</p>
 
-	<ul class="space-y-4 sm:space-y-2">
+	<ul class="space-y-8">
 		{posts.map(post => (
-			<li>
-				<h2 class="sub-title">
+			<li style="max-width:80ch">
+				<h2 class="sub-title !mb-1">
 					<a href={`/blog/${post.slug}`}><u>{post.data.title}</u></a>
 				</h2>
 				<p>{getFormattedDate(post.data.pubDate)} · {post.data.tags.join(', ')}</p>

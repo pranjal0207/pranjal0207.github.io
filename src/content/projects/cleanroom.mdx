@@ -2,6 +2,7 @@
 title: "CleanRoom: a verdict the agent cannot reach"
 thesis: "A verifier for AI coding agents is only as honest as the place its verdict is computed, so every trust boundary has to be drawn where the agent has no hands, and every unclear case has to end in a worse verdict rather than a pass."
 description: "A deterministic patch verifier for AI coding agents with no LLM judge. A design walk-through of its trust boundaries, staged fail-closed pipeline, two process-isolated MCP servers, and what its acceptance suite does and does not show."
+finding: "Unclear cases are built to fail closed. The 23-fixture acceptance suite was written by the same author, and the external evaluation is pre-registered but not yet run."
 status: built
 order: 1
 stack: ["Python", "pytest", "Docker", "seccomp profile", "MCP (official SDK)", "LiteLLM"]

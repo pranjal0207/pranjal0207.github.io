@@ -4,6 +4,7 @@ import SocialMediaLinks from "@/components/SocialMediaLinks";
 import { WORK_EXPERIENCE, TECHNICAL_SKILLS } from 'src/consts';
 import { getFormattedDate } from 'src/utils/date';
 import { getCollection } from 'astro:content';
+import Status from '../components/project/Status.astro';
 
 const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
 const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()).slice(0, 3);
@@ -14,16 +15,15 @@ const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueO
 	title="Home"
 	image='/demo.png'>
 	<section>
-		<h1 class="title">Hello World! I'm Pranjal Rane 👋</h1>
-		
-		<p class="mb-4 sm:mb-8">
-			Let's `git commit` to some introductions!
-			<br><br>	
-			As a Full Stack Software Engineer, I specialize in weaving AI with cloud technologies to architect software that’s not only smart but also scales beautifully. I’m all about creating efficient, user-friendly systems—without any help from ChatGPT, I assure you! When not immersed in code, I’m likely plotting my next tech breakthrough. Ready to build something great? Let’s make software that’s worth tweeting about!
+		<h1 class="title">Hello World! I'm Pranjal Rane</h1>
+
+		<p class="mb-4 sm:mb-8" style="max-width:80ch">
+			I'm a Software Engineer II at Apple, building backend systems and AI agents. This site is where I write up systems I have built the way I would review them: the design decision, the alternatives I rejected, what each choice costs, and where it breaks.
 		</p>
 
 		<p class="mb-4 sm:mb-8">
-			Ps. No ChatGPT was harmed in the making whatsoever 😆
+			<a class="btn" href="/projects/cleanroom">Read the CleanRoom case study →</a>
+			<span class="proj-stack"> If you read one thing, read this: a verifier for AI coding agents.</span>
 		</p>
 
 		<div>
@@ -36,11 +36,12 @@ const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueO
 	<section class="mt-16">
 		<h2 class="title">Selected projects</h2>
 		<p class="mb-4">Each one is written up as a design review: the decision, the alternatives, what it costs, where it breaks.</p>
-		<ul class="space-y-4">
+		<ul class="grid gap-4 md:grid-cols-2">
 			{projects.map((p) => (
-				<li>
-					<a href={`/projects/${p.slug}`}><u class="font-bold">{p.data.title}</u></a>
+				<li class="proj-card">
+					<a href={`/projects/${p.slug}`}><u class="font-bold">{p.data.title}</u></a> <Status kind={p.data.status} />
 					<p class="proj-thesis">{p.data.thesis}</p>
+					<p class="proj-finding mt-2"><strong>Finding:</strong> {p.data.finding}</p>
 				</li>
 			))}
 		</ul>
@@ -55,7 +56,7 @@ const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueO
 			{posts.map((post) => (
 				<li>
 					<a href={`/blog/${post.slug}`}><u class="font-bold">{post.data.title}</u></a>
-					<p>{post.data.description}</p>
+					<p style="max-width:80ch">{post.data.description.split(/(?<=\.)\s/)[0]}</p>
 				</li>
 			))}
 		</ul>
@@ -87,7 +88,7 @@ const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueO
 			{
 				WORK_EXPERIENCE.map(({ id, company, position, start, end, isPresent }) => (
 					<li class="mb-10 ms-4">
-						<div class="absolute w-3 h-3 bg-gray-200 rounded-full mt-1.5 -start-1.5 border border-white dark:border-gray-900 dark:bg-gray-700"></div>
+						<div class="absolute w-3 h-3 bg-accent rounded-full mt-1.5 -start-1.5 border-2 border-surface"></div>
 						<time class="mb-1 text-sm font-normal leading-none timeline-text">{getFormattedDate(start)} - {isPresent ? "Present" : getFormattedDate(end)}</time>
 						<h3 class="text-lg font-semibold timeline-tex">{position} @ <u><a href={"/work/#"+id.toString()}>{company}</a></u></h3>
 					</li>
@@ -102,7 +103,7 @@ const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueO
 				{
 					TECHNICAL_SKILLS.map(({ title, desc }) => (
 						<li>
-							<u>{title}:</u>
+							<strong>{title}:</strong>
 							<p class="inline-block sm:mt-2">{desc}</p>
 						</li>
 					))

@@ -2,6 +2,7 @@
 title: "StreamCraft: who may see which video"
 thesis: "In a video platform the interesting design is the access-control surface, not the storage: three roles, a moderation state and signed URLs together decide who sees what, and that rule needs one home."
 description: "A code review of StreamCraft, a three-role video platform on Express, MongoDB and S3. It traces the visibility rule, the upload and playback paths, and what I would change first."
+finding: "The rules for who may see which video are spread across the code. The page proposes one policy function and an explicit moderation state machine."
 status: prototype
 order: 4
 stack: ["Express", "Node.js", "MongoDB", "Mongoose", "AWS S3", "multer-s3", "JWT", "bcrypt", "React", "TypeScript", "Redux"]

@@ -2,6 +2,7 @@
 title: "Collaborative editor: who orders the edits"
 thesis: "In a collaborative editor the hard question is not transport but who decides the order of concurrent edits; this prototype had no answer, and the page works out what the answer costs."
 description: "A Go and gRPC document platform with a websocket fan-out, read as a design review: a lost-update race, a version counter that turns silent overwrites into conflicts, and a proposed ownership lease with fencing token and sequenced operations."
+finding: "Reading the code found a lost-update race and several wiring bugs. On a local branch I added a version check, with race-tested conflict detection."
 status: prototype
 order: 2
 stack: ["Go", "gRPC", "Protocol Buffers", "gorilla/websocket", "gorilla/mux", "AWS DynamoDB"]
