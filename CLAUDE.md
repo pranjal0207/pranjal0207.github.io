@@ -12,7 +12,7 @@ Keep changes simple and static. There is no backend, database, authentication la
 - `src/layouts/Base.astro` supplies the shared page shell.
 - `src/components/` contains shared UI, metadata, navigation, and theme behavior.
 - `src/consts.ts` is the source for metadata, navigation, social links, experience, skills, and the short `ALSO_BUILT` project list.
-- `src/content/projects/*.mdx` holds the project case studies (a content collection, like `src/content/blog`). Diagrams live in `public/diagrams/`. Reusable parts are in `src/components/project/`.
+- `src/content/projects/*.mdx` holds the project case studies (a content collection, like `src/content/blog`). Diagrams are Excalidraw scenes: edit `diagrams/*.excalidraw` and render to `public/diagrams/*.svg` with `tools/diagrams` (see its README); do not hand-edit the SVGs. Reusable parts are in `src/components/project/`.
 - `src/styles/global.css` defines theme variables and shared Tailwind classes.
 - `src/utils/date.ts` formats dates with the `en-GB` locale.
 - `public/` contains assets served from the site root.

@@ -166,8 +166,9 @@
   }
 
   .toc {
-    @apply my-6 border border-accent-2 p-4 text-sm;
+    @apply my-6 border border-accent-2 p-4 pr-10 text-sm;
     max-width: 80ch;
+    width: fit-content;
   }
 
   .toc ol {
@@ -180,6 +181,7 @@
 
   .proj-finding {
     @apply text-[13px];
+    max-width: 80ch;
   }
 
   .start-here {
@@ -263,7 +265,7 @@
     }
 
     .figure img {
-      min-width: 40rem;
+      min-width: 54rem; /* 864px: keep the 860px diagram at 1:1 so the hand-drawn text stays readable */
     }
 
     .figure::after {

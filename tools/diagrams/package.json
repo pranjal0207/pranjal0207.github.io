@@ -1,0 +1,14 @@
+{
+  "name": "diagram-tools",
+  "private": true,
+  "type": "module",
+  "description": "Renders diagrams/*.excalidraw to public/diagrams/*.svg. Separate from the site so the site build stays light.",
+  "scripts": { "render": "node render.mjs" },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.0",
+    "esbuild": "^0.21.0",
+    "puppeteer-core": "^22.0.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

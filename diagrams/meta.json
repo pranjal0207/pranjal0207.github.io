@@ -1,0 +1,138 @@
+{
+ "classifier-architecture": {
+  "title": "Classifier cascade architecture",
+  "desc": "Input goes to a small classifier; confident answers return directly, uncertain ones go to a language model, whose answers feed retraining."
+ },
+ "classifier-coverage": {
+  "title": "Coverage and precision contract",
+  "desc": "Illustrative curve of precision against coverage; the threshold is chosen where the curve meets the precision target."
+ },
+ "classifier-decision": {
+  "title": "Classifier or language model decision",
+  "desc": "Decision tree: fixed labels, labelled data and per-request volume decide between a language model and a small classifier with fallback."
+ },
+ "classifier-loop": {
+  "title": "Classifier development loop",
+  "desc": "Label with an LLM, hand-check a subset, train a small model, measure on held-out data, deploy with fallback, then re-measure on fresh data."
+ },
+ "cleanroom-attack-classes": {
+  "title": "Acceptance fixtures by attack class",
+  "desc": "Twenty-three fixtures grouped into ten attack classes, each showing the fixture count and the stage that decides it. Written by the same author as the defences, so a regression suite."
+ },
+ "cleanroom-mcp-separation": {
+  "title": "Two MCP servers in two processes",
+  "desc": "The agent MCP server and the verify MCP server are separate processes with separate tool registries. A cross-server call fails because the tool does not exist in the other process."
+ },
+ "cleanroom-mutation-scoring": {
+  "title": "PROPOSED: mutation scoring of private probes",
+  "desc": "Proposed design, not built. Mutants of the reference fix are run through the probe suite; the share killed is reported as probe strength, and survivors name the missing probes."
+ },
+ "cleanroom-probe-sequence": {
+  "title": "One probe call, host side and worker side",
+  "desc": "The harness reads a probe and its expected value, starts a fresh worker, sends only the call, receives one JSON reply, compares it itself, and removes the worker."
+ },
+ "cleanroom-trust-boundaries": {
+  "title": "Trust boundaries in CleanRoom",
+  "desc": "The agent side can reach five validated tools. The host harness owns the trace and the snapshot. The verifier side holds probes, expected values and the verdict writer, and is never reachable from the agent side."
+ },
+ "cleanroom-verdict-pipeline": {
+  "title": "Staged verdict pipeline with fail-closed exits",
+  "desc": "A snapshot goes through static audit, trusted public tests, three repeats of isolated private probes, then a pure decision function. Every stage has an exit that ends in a non-PASS verdict or an error, never a silent pass."
+ },
+ "collab-architecture": {
+  "title": "As-built architecture of the collaborative editor",
+  "desc": "Browser calls an HTTP gateway on 8080, which dials user, document and collaboration services over gRPC; two services share the docs DynamoDB table; the websocket endpoint is registered but never served."
+ },
+ "collab-lease-fencing": {
+  "title": "PROPOSED ownership lease with fencing token across a handoff",
+  "desc": "Sequence: node A holds the lease with token 7 and stalls; node B acquires token 8 and commits; A wakes and its commit with token 7 is rejected by a conditional write."
+ },
+ "collab-op-pipeline": {
+  "title": "PROPOSED sequenced-operation pipeline with reconnect",
+  "desc": "Sequence: a client sends an operation with a client operation id, the owner transforms it against newer operations and assigns a sequence number; after a disconnect the client resumes from its last acknowledged sequence and resends pending operations, which the owner deduplicates."
+ },
+ "collab-sync-race": {
+  "title": "Sync path as built, showing the lost update",
+  "desc": "Sequence of Alice and Bob each sending a full document body to SyncChanges; the second call replaces the first and the broadcasts cross, so each client ends with the other&#x27;s text."
+ },
+ "collab-wiring": {
+  "title": "As-built component and trust view with wrongly wired routes",
+  "desc": "Gateway routes for join, sync and leave call the document create, get and delete handlers; the real join, sync and leave handlers are never registered and dial the wrong port; no JWT is ever verified."
+ },
+ "idempotency-architecture": {
+  "title": "Idempotency architecture",
+  "desc": "An untrusted agent calls a trusted tool layer that derives the key, checks the idempotency store, and calls the provider with the key."
+ },
+ "idempotency-crash-sequence": {
+  "title": "Crash and retry sequence",
+  "desc": "Sequence: the worker crashes after the provider charged; the retry reuses the key and the provider does not charge twice."
+ },
+ "idempotency-reconciler": {
+  "title": "Outcome reconciler",
+  "desc": "A reconciler resolves rows whose outcome is unknown by looking up the effect at the provider using the key as a reference."
+ },
+ "idempotency-states": {
+  "title": "Idempotency record state machine",
+  "desc": "States NONE, IN_PROGRESS, DONE and FAILED with transitions, plus what a duplicate call sees in each state."
+ },
+ "portfolio-manager-architecture": {
+  "title": "Portfolio manager: component view of the checked-in code",
+  "desc": "A Swing view calls Features on a GUI controller, which calls a pass-through Model, which calls DBHandler, which calls stored procedures in MySQL. The Model also calls an Alpha Vantage client over HTTP. A text view exists with no controller."
+ },
+ "portfolio-manager-ledger-proposed": {
+  "title": "PROPOSED: ledger as the single source of truth with derived views",
+  "desc": "Proposed design: strategies and manual entries append to one ledger with an identity key. A single fold function produces position, cost basis and value for a date, using a price port with an on-or-before rule. The database stores; it does not decide."
+ },
+ "portfolio-manager-model-hierarchy": {
+  "title": "Portfolio data model as checked in",
+  "desc": "The README describes inflexible, flexible and strategical flexible portfolio classes. The repo has none of them. A portfolio is one table row with transactions and strategies as child rows."
+ },
+ "portfolio-manager-strategy-run": {
+  "title": "Running a dollar-cost-averaging strategy",
+  "desc": "Sequence of saving a strategy: the controller inserts the strategy and its elements, then calls run_strategy once. The procedure loops over scheduled dates and, for each stock, walks forward to the next date that has a price row and inserts a BUY. Nothing marks the rows as strategy-made and a second call would insert them again."
+ },
+ "portfolio-manager-valuation-flow": {
+  "title": "Valuing a portfolio at a date, with the price cache",
+  "desc": "Value at a date is computed in a stored procedure from transactions and exact-date closes. A missing close turns the sum into NULL, which Java reads as 0 and, for charts, answers with a look-back of up to ten days. Prices enter the stock_data table only when a later date is requested."
+ },
+ "prompt-architecture": {
+  "title": "Prompt delivery architecture",
+  "desc": "Registry and flag service feed a prompt client that routes, renders, calls the model and logs; telemetry feeds an eval gate that updates the flag."
+ },
+ "prompt-rollout": {
+  "title": "Rollout state machine",
+  "desc": "A prompt moves from draft through canary stages to rolled out, with automatic rollback on guardrail breach."
+ },
+ "prompt-routing": {
+  "title": "Stable hash routing",
+  "desc": "Three rollout stages over hash buckets 0 to 99 showing that raising the percentage only adds users to the canary."
+ },
+ "prompt-shadow": {
+  "title": "Shadow stage with paired comparison",
+  "desc": "The same request goes to the stable prompt, which is served, and the candidate prompt, which runs in shadow; outputs are compared per input."
+ },
+ "streamcraft-architecture": {
+  "title": "StreamCraft component architecture",
+  "desc": "React client with three role views, an Express API, MongoDB collections, and an S3 bucket used for upload and for signed-URL playback."
+ },
+ "streamcraft-playback": {
+  "title": "Playback path: visibility check, then a one-hour signed URL",
+  "desc": "Sequence of GET /api/video/getVideo/:videoId. The API decides visibility, signs an S3 URL valid for 3600 seconds, and the browser streams from S3."
+ },
+ "streamcraft-proposed-moderation-states": {
+  "title": "PROPOSED: moderation as a state machine with one policy function",
+  "desc": "A proposed set of video states UPLOADING, PUBLISHED, TAKEN_DOWN and DELETED, the legal transitions with the actor each needs, and who may view in each state."
+ },
+ "streamcraft-proposed-presigned-upload": {
+  "title": "PROPOSED: presigned multipart upload with an upload-session record",
+  "desc": "A proposed upload flow where the browser sends parts straight to S3 with presigned URLs, and the API verifies the assembled object before publishing."
+ },
+ "streamcraft-upload-as-built": {
+  "title": "Upload path as built: bytes stream through Express",
+  "desc": "Sequence of the POST /api/video/newVideo request. The file passes through the Express process to S3, and the MongoDB record is written afterwards."
+ },
+ "streamcraft-visibility": {
+  "title": "Who sees what: caller by moderated state, as the code behaves",
+  "desc": "Table of caller types against an unmoderated and a moderated video for getVideoByID and getThumbnailById, including the unauthenticated caller who sends type moderator in the request body."
+ }
+}
