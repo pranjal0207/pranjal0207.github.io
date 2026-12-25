@@ -10,6 +10,8 @@ const { src, alt, caption, kind = 'built' } = Astro.props;
 if (!src.startsWith('/diagrams/')) throw new Error(`Figure: src must live in /diagrams/, got "${src}"`);
 ---
 <figure class={kind === 'proposed' ? 'figure figure-proposed' : 'figure'}>
-  <img src={src} alt={alt} loading="lazy" />
+  <div class="figure-scroll" role="region" tabindex="0" aria-label={`Diagram, scrollable: ${caption}`}>
+    <img src={src} alt={alt} loading="lazy" />
+  </div>
   <figcaption>{kind === 'proposed' ? 'Proposed design, not built. ' : ''}{caption}</figcaption>
 </figure>
