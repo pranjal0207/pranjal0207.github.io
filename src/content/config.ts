@@ -27,4 +27,18 @@ const projects = defineCollection({
   }),
 });
 
-export const collections = { blog, projects };
+// Study notes: general system design reference written in my own words. Not
+// project claims, so there is no status or evidence block.
+const notes = defineCollection({
+  type: 'content',
+  schema: z.object({
+    title: z.string(),
+    description: z.string(),
+    order: z.number(),
+    group: z.enum(['Framework', 'Core concepts', 'Patterns', 'Technology']),
+    updated: z.coerce.date(),
+    sources: z.array(z.object({ label: z.string(), url: z.string().url() })).default([]),
+  }),
+});
+
+export const collections = { blog, projects, notes };

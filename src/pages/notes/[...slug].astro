@@ -1,0 +1,46 @@
+---
+import Layout from '../../layouts/Base.astro';
+import { getCollection } from 'astro:content';
+import { getFormattedDate } from '../../utils/date';
+
+export async function getStaticPaths() {
+  const notes = await getCollection('notes');
+  return notes.map((note) => ({ params: { slug: note.slug }, props: { note } }));
+}
+
+const { note } = Astro.props;
+const { Content, headings } = await note.render();
+const toc = headings.filter((h) => h.depth === 2);
+const minutes = Math.max(1, Math.round(note.body.split(/\s+/).length / 200));
+---
+
+<Layout title={note.data.title} description={note.data.description}>
+	<article class="project">
+		<h1 class="title">{note.data.title}</h1>
+		<p class="mb-2">
+			<span class="proj-stack">Study note · {note.data.group} · updated {getFormattedDate(note.data.updated)} · about {minutes} min read</span>
+		</p>
+		<p class="mb-4 sm:mb-8" style="max-width:80ch">{note.data.description}</p>
+		{toc.length > 1 && (
+			<nav class="toc" aria-label="On this page">
+				<strong>On this page</strong>
+				<ol>
+					{toc.map((h) => <li><a href={`#${h.slug}`}><u>{h.text}</u></a></li>)}
+				</ol>
+			</nav>
+		)}
+		<div class="space-y-4 project-prose">
+			<Content />
+		</div>
+		{note.data.sources.length > 0 && (
+			<p class="mt-8" style="max-width:80ch">
+				<strong>Further reading:</strong>
+				{note.data.sources.map((s, i) => (
+					<>{i > 0 && ', '} <a href={s.url} target="_blank" rel="noopener noreferrer"><u>{s.label}</u></a></>
+				))}.
+				The topic list follows Hello Interview's guide; the wording and examples here are mine.
+			</p>
+		)}
+		<p class="mt-8"><a href="/notes"><u>← All notes</u></a></p>
+	</article>
+</Layout>
