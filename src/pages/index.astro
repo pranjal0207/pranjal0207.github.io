@@ -1,13 +1,15 @@
 ---
 import BaseLayout from '../layouts/Base.astro';
 import SocialMediaLinks from "@/components/SocialMediaLinks";
-import { WORK_EXPERIENCE, TECHNICAL_SKILLS } from 'src/consts';
+import { WORK_EXPERIENCE, TECHNICAL_SKILLS, NAV_LINKS } from 'src/consts';
 import { getFormattedDate } from 'src/utils/date';
 import { getCollection } from 'astro:content';
-import Status from '../components/project/Status.astro';
+import ProjectCard from '../components/project/ProjectCard.astro';
+import Legend from '../components/project/Legend.astro';
 
 const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
 const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()).slice(0, 3);
+const resume = NAV_LINKS.find((l) => l.title === 'Resume');
 
 ---
 
@@ -15,42 +17,66 @@ const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueO
 	title="Home"
 	image='/demo.png'>
 	<section>
-		<h1 class="title">Hello World! I'm Pranjal Rane</h1>
+		<h1 class="title">Pranjal Rane, Software Engineer</h1>
 
 		<p class="mb-4 sm:mb-8" style="max-width:80ch">
 			I'm a Software Engineer II at Apple, building backend systems and AI agents. This site is where I write up systems I have built the way I would review them: the design decision, the alternatives I rejected, what each choice costs, and where it breaks.
 		</p>
 
-		<p class="mb-4 sm:mb-8">
-			<a class="btn" href="/projects/cleanroom">Read the CleanRoom case study →</a>
-			<span class="proj-stack"> If you read one thing, read this: a verifier for AI coding agents.</span>
+		<p class="mb-4" style="max-width:80ch">
+			At Apple, I co-architected a B2B platform to retire legacy middleware and turn partner onboarding from a code release into JSON config, enabling solution engineers to launch 20 integrations for 10 partners in 30 days.
 		</p>
+
+		<p class="proj-stack mb-4">Java · Quarkus · Kafka · Oracle · AWS · Python · Go · TypeScript · LangGraph · MCP</p>
+
+		<div class="mb-2 flex flex-wrap gap-3">
+			<a class="btn" href="/projects/cleanroom">Read the CleanRoom case study →</a>
+			<a class="inline-block border border-accent px-3 py-1.5 font-semibold text-accent hover:underline" href="/work">See my work experience</a>
+		</div>
+		<p class="mb-4 text-sm sm:mb-8">If you read one thing, read this: a verifier for AI coding agents.</p>
 
 		<div>
 			<span>You can find me on: </span>
 			<SocialMediaLinks/>
 		</div>
+
+		<nav class="mt-4" aria-label="Sections on this page">
+			<ul class="flex flex-wrap gap-x-4 gap-y-1">
+				<li><a href="#projects"><u>Projects</u></a></li>
+				<li><a href="#writing"><u>Writing</u></a></li>
+				<li><a href="#work"><u>Work</u></a></li>
+				<li><a href="#skills"><u>Skills</u></a></li>
+				{resume && <li><a href={resume.path} target="_blank" rel="noopener noreferrer"><u>Resume ↗</u></a></li>}
+			</ul>
+		</nav>
+	</section>
+
+	<section id="work" class="mt-10">
+		<h2 class="title">Work Experience</h2>
+		<ul class="space-y-2">
+			{WORK_EXPERIENCE.map(({ id, company, position, start, end, isPresent }) => (
+				<li class="flex flex-col sm:flex-row sm:justify-between sm:gap-4">
+					<span>{position} @ <a href={`/work/#${id}`}><u>{company}</u></a></span>
+					<span class="proj-stack">{getFormattedDate(start)} - {isPresent ? 'Present' : end && getFormattedDate(end)}</span>
+				</li>
+			))}
+		</ul>
 	</section>
 
 	{projects.length > 0 && (
-	<section class="mt-16">
+	<section id="projects" class="mt-16">
 		<h2 class="title">Selected projects</h2>
-		<p class="mb-4">Each one is written up as a design review: the decision, the alternatives, what it costs, where it breaks.</p>
+		<p class="mb-2">Each one is written up as a design review: the decision, the alternatives, what it costs, where it breaks.</p>
+		<Legend />
 		<ul class="grid gap-4 md:grid-cols-2">
-			{projects.map((p) => (
-				<li class="proj-card">
-					<a href={`/projects/${p.slug}`}><u class="font-bold">{p.data.title}</u></a> <Status kind={p.data.status} />
-					<p class="proj-thesis">{p.data.thesis}</p>
-					<p class="proj-finding mt-2"><strong>Finding:</strong> {p.data.finding}</p>
-				</li>
-			))}
+			{projects.map((p) => <ProjectCard project={p} brief />)}
 		</ul>
 		<p class="mt-4"><a href="/projects"><u>All projects →</u></a></p>
 	</section>
 	)}
 
 	{posts.length > 0 && (
-	<section class="mt-16">
+	<section id="writing" class="mt-16">
 		<h2 class="title">Recent writing</h2>
 		<ul class="space-y-3">
 			{posts.map((post) => (
@@ -64,40 +90,7 @@ const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueO
 	</section>
 	)}
 
-	<section class="mt-16">
-		<h2 class="title">Work Experience</h2>
-		<!-- <ul class="space-y-4 sm:space-y-2">
-			{
-				WORK_EXPERIENCE.map(({ id, company, position, start, end }) => (
-					<li>
-						{/* • <p class="inline-block sm:mt-2"> {getFormattedDate(start)} - {getFormattedDate(end)}{position} @ <u><a href={"/work/#"+id.toString()}>{company}</a></u></p> */}
-						<div class="inline-block sm:mt-2">
-							<span>{getFormattedDate(start)} - {getFormattedDate(end)}</span>
-							<span> => </span>
-							<span>{position} @ </span>
-							<u><a href={"/work/#"+id.toString()}>{company}</a></u>
-						</div>
-					</li>
-				))
-			}
-		</ul> -->
-		
-		
-
-		<ol class="relative border-s timeline">                  
-			{
-				WORK_EXPERIENCE.map(({ id, company, position, start, end, isPresent }) => (
-					<li class="mb-10 ms-4">
-						<div class="absolute w-3 h-3 bg-accent rounded-full mt-1.5 -start-1.5 border-2 border-surface"></div>
-						<time class="mb-1 text-sm font-normal leading-none timeline-text">{getFormattedDate(start)} - {isPresent ? "Present" : getFormattedDate(end)}</time>
-						<h3 class="text-lg font-semibold timeline-tex">{position} @ <u><a href={"/work/#"+id.toString()}>{company}</a></u></h3>
-					</li>
-				))
-			}
-		</ol>
-	</section>
-
-	<section class="mt-16">
+	<section id="skills" class="mt-16">
 			<h2 class="title">Technical Skills</h2>
 			<ul class="space-y-4 sm:space-y-2">
 				{
