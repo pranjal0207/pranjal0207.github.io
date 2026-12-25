@@ -185,7 +185,7 @@ The obvious alternative is to fix the stored functions in place. That repairs to
 
 ### The fold, built as a test oracle
 
-Step one of that proposal is the part I could build without MySQL, so I built it, in Java on a local branch (`ledger-fold`, not pushed): `src/fold/` holds the fold and `test/fold/` the tests. Quantities and prices are `BigDecimal`. A row dated `d` counts in the position for `d`. Average cost is a moving average, so a sale removes cost in proportion to the shares sold. Within a day, buys apply before sells, and the day's sells count as one total, so the order of rows never matters. Building a ledger that sells more than is held, has a negative quantity or a future date throws.
+Step one of that proposal is the part I could build without MySQL, so I built it, in Java on a branch ([`ledger-fold`](https://github.com/pranjal0207/portfolio-manager/tree/ledger-fold), not merged): `src/fold/` holds the fold and `test/fold/` the tests. Quantities and prices are `BigDecimal`. A row dated `d` counts in the position for `d`. Average cost is a moving average, so a sale removes cost in proportion to the shares sold. Within a day, buys apply before sells, and the day's sells count as one total, so the order of rows never matters. Building a ledger that sells more than is held, has a negative quantity or a future date throws.
 
 <Status kind="measured" /> The tests are properties over randomly generated ledgers. Each case has its own seed, and a failure prints it so it replays. On seed 20240601, 3,000 ledgers, all of these hold:
 
@@ -227,13 +227,13 @@ There is already a seam: `HttpRequestModel` is an interface. It is closed by con
     "Ran a small Java program under three time zones showing a HashMap lookup keyed on New York midnight hits only when the JVM zone is America/New_York.",
     "Ran the arithmetic of the average-price example (10 bought at 100, 5 sold at 200, giving 0) and of the back-dated sell example (10 - 5 - 10 = -5) in Java.",
     "Confirmed by reading that run_strategy is called from one place, GUIController.saveStrategyHelper, and that nothing re-runs a strategy.",
-    "On the local branch ledger-fold (not pushed; commit b0ea883), compiled with javac and ran java -cp out fold.FoldTests (all five properties pass on seed 20240601, 3,000 ledgers) and java -cp out fold.Differential (the disagreement counts in the table). Replayed seed 20240639 and the hand-picked cases.",
+    "On the branch ledger-fold of the portfolio-manager repo (not merged; commit b0ea883), compiled with javac and ran java -cp out fold.FoldTests (all five properties pass on seed 20240601, 3,000 ledgers) and java -cp out fold.Differential (the disagreement counts in the table). Replayed seed 20240639 and the hand-picked cases.",
     "Checked the cited SQL by reading: the SYSDATE comparison in insert_new_transaction and the price-times-quantity loop in stock_avg_till_date."
   ]}
   estimates={[]}
   notRun={[
     "Never ran the application or any SQL: MySQL is not installed on this machine, so NULL propagation in the value procedure, the getInt read, the unbounded forward loop and the frequency 0 loop are conclusions from reading the code and from MySQL and JDBC semantics.",
-    "Did not build the proposed unique key, the price port or the fixture adapter; they are designs. The fold exists only as a Java test oracle on a local branch, and is not wired into the app or the database. The diagram marked proposed shows the full design, which is not built.",
+    "Did not build the proposed unique key, the price port or the fixture adapter; they are designs. The fold exists only as a Java test oracle on a branch, and is not wired into the app or the database. The diagram marked proposed shows the full design, which is not built.",
     "The as-built model of the SQL is my transliteration of the code. It was never compared with a running MySQL, so the today-date, NULL-average and floating-point lines depend on MySQL behaviour I could not test.",
     "Did not check that the earlier XML and CSV version had the class hierarchy the README describes; that code is not in the repository."
   ]}

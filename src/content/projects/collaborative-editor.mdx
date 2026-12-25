@@ -2,7 +2,7 @@
 title: "Collaborative editor: who orders the edits"
 thesis: "In a collaborative editor the hard question is not transport but who decides the order of concurrent edits; this prototype had no answer, and the page works out what the answer costs."
 description: "A Go and gRPC document platform with a websocket fan-out, read as a design review: a lost-update race, a version counter that turns silent overwrites into conflicts, and a proposed ownership lease with fencing token and sequenced operations."
-finding: "Reading the code found a lost-update race and several wiring bugs. On local branches I added a version check, and a seeded simulation of the lease design that finds a stale-owner write on seed 1 with fencing off and none in 10,000 seeds with it on."
+finding: "Reading the code found a lost-update race and several wiring bugs. On branches of the public repo I added a version check, and a seeded simulation of the lease design that finds a stale-owner write on seed 1 with fencing off and none in 10,000 seeds with it on."
 status: prototype
 order: 2
 stack: ["Go", "gRPC", "Protocol Buffers", "gorilla/websocket", "gorilla/mux", "AWS DynamoDB"]
@@ -98,7 +98,7 @@ The lesson across these is the same. Every one of them lets a failure pass witho
 
 ## What I built
 
-I fixed the first layer on a local branch. It is not pushed and not merged: the public repo still has the original behaviour described above. Four commits sit on top of `d56d282`.
+I fixed the first layer on a branch, [`sequenced-sync`](https://github.com/pranjal0207/collaborative-doc-platform/tree/sequenced-sync). It is not merged: `main` still has the original behaviour described above. Four commits sit on top of `d56d282`.
 
 <Status kind="built" /> **Routing and the socket.** The gateway's join, sync and leave routes now go to the collaboration handlers, and those dial `:50053`. `/ws` is registered once at startup through a `ServeWS` method that reads `document_id` and `user_id` from the query string, and the collaboration service now also serves HTTP on `:8081`.
 
@@ -123,7 +123,7 @@ The proto gained `base_version` on the sync request and `version` on the join an
 
 What this does not do matters as much. It detects a lost update and does not merge it, so two people typing at once now see errors instead of silent loss. The version lives in memory and resets when the service restarts. The persist goroutine can still land out of order. A client that sends base version 0 against a document at version 5 gets a conflict, which is intended. I did not run the service, the gateway, the gRPC calls or the websocket path, because they need AWS.
 
-<Status kind="measured" /> **A simulation of the lease design.** The second layer, ownership as a lease with a fencing token, is argued below as a proposal. I did not build it into the service, which needs DynamoDB. I did model it, on a second local branch (`fencing-sim`, on top of the first). It is a pure Go package, `collaboration-service/lease`, with a virtual clock, an in-memory store that applies the commit rule (accept `append(seq, token)` only if the token is at or above the floor and the sequence is the next one), three simulated nodes, and a seeded scheduler that makes nodes pause past their lease and messages arrive late. After every step it checks three things: no accepted write carries a token below the floor, the log has no gaps, and tokens in the log never go down.
+<Status kind="measured" /> **A simulation of the lease design.** The second layer, ownership as a lease with a fencing token, is argued below as a proposal. I did not build it into the service, which needs DynamoDB. I did model it, on a second branch ([`fencing-sim`](https://github.com/pranjal0207/collaborative-doc-platform/tree/fencing-sim), on top of the first). It is a pure Go package, `collaboration-service/lease`, with a virtual clock, an in-memory store that applies the commit rule (accept `append(seq, token)` only if the token is at or above the floor and the sequence is the next one), three simulated nodes, and a seeded scheduler that makes nodes pause past their lease and messages arrive late. After every step it checks three things: no accepted write carries a token below the floor, the log has no gaps, and tokens in the log never go down.
 
 With the fencing check off, seed 1 breaks the first invariant, and the trace says why:
 
@@ -206,8 +206,8 @@ The order matters. The first proposal is a few days of work and removes silent l
     "Ran a six-line Go program (Go 1.22.5) that registers /ws twice on the default ServeMux: the second call panics with a pattern conflict.",
     "Ran a copy of the collaboration-service Document struct through the aws-sdk-go-v2 attributevalue unmarshaller, with the module versions pinned in collaboration-service/go.mod: DocumentID stays empty without dynamodbav tags, and a nil item map returns no error.",
     "Searched the repo: one ListenAndServe (gateway, :8080); SessionId appears only in the collaboration handler that returns it; no JWT parsing anywhere.",
-    "On the local branch fencing-sim (not pushed; one commit, f455d98, on top of sequenced-sync), ran: cd collaboration-service && go vet ./... && go test -race -count=1 -ldflags=-linkmode=external -v ./lease/ . Both tests pass: with fencing off the first failing seed is 1 and replays identically; with fencing on seeds 1 to 10,000 raise no violation (about 4 s).",
-    "On the local branch sequenced-sync (not pushed, not merged; commits 84c84ac, ec8caeb, 2a4bb10, 33754e0), ran: cd collaboration-service && go vet ./... && go test -race -count=1 -ldflags=-linkmode=external -v ./ordering/ and saw four tests pass. The -linkmode=external flag is needed on this machine because the default test binary crashes with a dyld missing LC_UUID error under Go 1.22.5 on a new macOS.",
+    "On the branch fencing-sim of the collaborative-doc-platform repo (not merged; one commit, f455d98, on top of sequenced-sync), ran: cd collaboration-service && go vet ./... && go test -race -count=1 -ldflags=-linkmode=external -v ./lease/ . Both tests pass: with fencing off the first failing seed is 1 and replays identically; with fencing on seeds 1 to 10,000 raise no violation (about 4 s).",
+    "On the branch sequenced-sync of the same repo (not merged; commits 84c84ac, ec8caeb, 2a4bb10, 33754e0), ran: cd collaboration-service && go vet ./... && go test -race -count=1 -ldflags=-linkmode=external -v ./ordering/ and saw four tests pass. The -linkmode=external flag is needed on this machine because the default test binary crashes with a dyld missing LC_UUID error under Go 1.22.5 on a new macOS.",
   ]}
   notRun={[
     "None of the services, the gateway, gRPC calls or websocket paths were started, on the public repo or on the branch. They need AWS credentials and DynamoDB tables.",

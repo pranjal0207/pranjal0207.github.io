@@ -258,7 +258,7 @@ The obvious alternative is to trust that private means unseen. It does not, beca
   verified={[
     "I read cleanroom/verifier (verdict.py, stage1.py, stage0.py, probes.py, resource_limits.py, canary.py, __init__.py), cleanroom/runner (trace_log.py, mcp_bridge.py, docker_runner.py create flags), cleanroom/mcp (agent_server.py, verify_server.py header, agent_tools.py head), cleanroom/adapter, the fixture and test file names, README.md and PRE_REGISTRATION.md.",
     "Quoted code blocks were copied from those files without edits.",
-    "On the local branch trace-mutation (not pushed), ran my own test: /opt/homebrew/bin/python3.11 -m unittest tests.test_trace_mutation. 11 tests pass. System Python 3.9 cannot import trace_log.py because of a `str | None` annotation. Before the expected_head change the new tests failed, and the table of undetected classes comes from that run.",
+    "On the branch trace-mutation of the CleanRoom repo (not merged into main), ran my own test: /opt/homebrew/bin/python3.11 -m unittest tests.test_trace_mutation. 11 tests pass. System Python 3.9 cannot import trace_log.py because of a `str | None` annotation. Before the expected_head change the new tests failed, and the table of undetected classes comes from that run.",
     "Measured append time on the same branch with scripts/bench_trace_append.py (fsync on, one machine, one run per size).",
     "The 23 fixtures sum from the fixture list in cleanroom/fixtures/__init__.py (16 plus 7 MCP cases); the per-class grouping in the diagram is my own reading.",
     "The 4,608 and 12.2 bit figures are my arithmetic from the sizes of the verdict, audit-word and category sets in verdict.py.",
