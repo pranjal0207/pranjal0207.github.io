@@ -6,6 +6,13 @@ import { getFormattedDate } from '../../utils/date';
 const posts = (await getCollection('blog')).sort(
   (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()
 );
+const projects = await getCollection('projects');
+const related = (slug?: string) => {
+  if (!slug) return undefined;
+  const project = projects.find((p) => p.slug === slug);
+  if (!project) throw new Error(`Blog: related case study "${slug}" does not exist`);
+  return project;
+};
 ---
 
 <Layout title="Blog">
@@ -14,14 +21,20 @@ const posts = (await getCollection('blog')).sort(
 	<p class="mb-4 sm:mb-8">Notes on software engineering and AI from the things I'm building.</p>
 
 	<ul class="space-y-8">
-		{posts.map(post => (
+		{posts.map(post => {
+			const project = related(post.data.related);
+			return (
 			<li style="max-width:80ch">
+				{/* shortcut: every post so far is a design write-up; make this frontmatter when one is not. */}
+				<p class="mb-1 text-xs"><span class="border border-accent-2 px-1.5">Design write-up</span></p>
 				<h2 class="sub-title !mb-1">
 					<a href={`/blog/${post.slug}`}><u>{post.data.title}</u></a>
 				</h2>
 				<p>{getFormattedDate(post.data.pubDate)} · {post.data.tags.join(', ')}</p>
 				<p>{post.data.description}</p>
+				{project && <p class="mt-1">Related case study: <a href={`/projects/${project.slug}`}><u>{project.data.title}</u></a></p>}
 			</li>
-		))}
+			);
+		})}
 	</ul>
 </Layout>

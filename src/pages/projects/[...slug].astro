@@ -1,6 +1,8 @@
 ---
 import Layout from '../../layouts/Base.astro';
 import Status from '../../components/project/Status.astro';
+import StackChips from '../../components/project/StackChips.astro';
+import InShort from '../../components/project/InShort.astro';
 import { getCollection } from 'astro:content';
 
 export async function getStaticPaths() {
@@ -17,22 +19,31 @@ const minutes = Math.max(1, Math.round(project.body.split(/\s+/).length / 200));
 <Layout title={project.data.title} description={project.data.description}>
 	<article class="project">
 		<h1 class="title">{project.data.title}</h1>
+		{project.data.origin && <p class="mb-2 text-xs">{project.data.origin}</p>}
+		{project.data.plain && <p class="mb-2" style="max-width:80ch">{project.data.plain}</p>}
 		<p class="mb-2">
 			<Status kind={project.data.status} />
-			<span class="proj-stack">{project.data.stack.join(' · ')}</span>
 			{project.data.repo && <> · <a href={project.data.repo} target="_blank" rel="noopener noreferrer"><u>Code</u></a></>}
 			<span class="proj-stack"> · about {minutes} min read</span>
 		</p>
+		<div class="mb-4"><StackChips stack={project.data.stack} /></div>
+		{project.data.inShort && <InShort {...project.data.inShort} />}
 		<p class="proj-thesis mb-4 sm:mb-8" style="max-width:80ch">{project.data.thesis}</p>
 		<p class="proj-finding mb-4 sm:mb-8"><strong>Finding:</strong> {project.data.finding}</p>
-		{toc.length > 1 && (
+		{toc.length > 1 && (<>
 			<nav class="toc" aria-label="On this page">
-				<strong>On this page</strong>
-				<ol>
-					{toc.map((h) => <li><a href={`#${h.slug}`}><u>{h.text}</u></a></li>)}
-				</ol>
+				<details id="toc" open>
+					<summary class="cursor-pointer font-bold">On this page</summary>
+					<ol>
+						{toc.map((h) => <li><a href={`#${h.slug}`}><u>{h.text}</u></a></li>)}
+					</ol>
+				</details>
 			</nav>
-		)}
+			{/* Open without JavaScript; starts closed on phones. */}
+			<script is:inline>
+				if (matchMedia('(max-width: 639px)').matches) document.getElementById('toc').open = false;
+			</script>
+		</>)}
 		<div class="space-y-4 project-prose">
 			<Content />
 		</div>

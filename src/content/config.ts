@@ -7,6 +7,7 @@ const blog = defineCollection({
     description: z.string(),
     pubDate: z.coerce.date(),
     tags: z.array(z.string()).default([]),
+    related: z.string().optional(), // slug of a case study
   }),
 });
 
@@ -24,6 +25,9 @@ const projects = defineCollection({
     stack: z.array(z.string()),
     repo: z.string().url().optional(),
     thumb: z.string().optional(),
+    plain: z.string().optional(), // one plain-English sentence
+    inShort: z.object({ what: z.string(), did: z.string(), unproven: z.string() }).optional(),
+    origin: z.string().optional(), // where the code came from
   }),
 });
 
