@@ -1,0 +1,66 @@
+---
+title: "Scaling reads and scaling writes"
+description: "Two different problems with different tools: replicas and caches for reads; partitioning, batching and queues for writes."
+order: 6
+group: Patterns
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: scaling reads"
+    url: "https://www.hellointerview.com/learn/system-design/patterns/scaling-reads"
+  - label: "Hello Interview: scaling writes"
+    url: "https://www.hellointerview.com/learn/system-design/patterns/scaling-writes"
+---
+
+Reads and writes scale differently. Reads can be copied; a write has to land in one authoritative place first. Diagnose which one is the bottleneck before choosing a tool.
+
+## Scaling reads
+
+Work from cheapest to most expensive.
+
+1. **Fix the query.** Add or correct an index, avoid scanning, avoid fetching more columns or rows than needed. Many "scaling problems" end here.
+2. **Read replicas.** Send reads to copies of the primary. Replication is usually asynchronous, so replicas lag. A user who just wrote may not see their write on a replica. Mitigate by reading from the primary right after a write or by tracking versions.
+3. **Caching.** Keep hot results in memory (see the caching note). Best when reads repeat and staleness is tolerable.
+4. **Precompute or denormalise.** Store the answer to the expensive query, such as a materialised timeline or counter, and update it on write. This moves cost from read to write, which is a good trade when reads far outnumber writes.
+5. **CDN.** For content shared across users, serve it from the edge.
+6. **Partition.** If the data itself no longer fits, shard it (see the sharding note).
+
+Failure modes: replica lag, cache stampedes, precomputed data drifting from the source, and fan-out on write for users with huge follower counts (a hybrid is common: precompute for normal accounts, compute on read for very large ones).
+
+## Scaling writes
+
+Writes are harder because each must be durable and ordered where it matters.
+
+1. **Reduce the write count.** Batch small writes, coalesce updates to the same row, and drop writes that add no information.
+2. **Partition.** Spread writes across shards by a key with even distribution. Watch for hot keys.
+3. **Buffer with a queue.** Accept writes into a durable log or queue and apply them at a rate the store can handle. This smooths bursts. The cost is delay and complexity: the client may get an acknowledgement before the data is visible, and you need a plan for a full queue.
+4. **Choose a store built for writes.** Log-structured stores turn random writes into sequential ones and handle high ingest well, at some cost in read patterns and consistency options.
+5. **Shed load.** When the system is saturated, reject or defer low-priority work deliberately instead of failing everything.
+
+## Two cases worth knowing
+
+- **Bursts:** a flash event may exceed capacity for seconds. A queue absorbs the burst if you can tolerate delay. A rate limiter or a waiting room protects the rest if you cannot.
+- **Hot key writes:** many writers updating one counter or row. Split the counter into several sub-counters and sum on read, or aggregate in memory and flush periodically. This trades exactness at any instant for throughput.
+
+## Comparing the two
+
+| | Reads | Writes |
+| --- | --- | --- |
+| Basic tool | Copy the data | Divide the data |
+| Main risk | Stale data | Lost, delayed or contended writes |
+| Cheap first step | Index and cache | Batch and coalesce |
+| Expensive last step | Sharding | Sharding plus queues |
+
+## Common mistakes
+
+- Reaching for sharding before replicas and caching, or before fixing a bad query.
+- Adding a queue and forgetting backpressure, ordering and what the user sees.
+- Treating replicas as free: they do not help write throughput at all, and each adds replication load to the primary.
+- Ignoring the read-after-write expectation.
+
+## Checklist for the interview
+
+- [ ] State the read-to-write ratio and the peak rates
+- [ ] Say which side is the bottleneck, with a number
+- [ ] Apply the cheapest remedy first and say why it may not be enough
+- [ ] Describe the staleness or delay the remedy introduces
+- [ ] Name the hot-key case and its mitigation

@@ -1,0 +1,74 @@
+---
+title: "A delivery framework for design interviews"
+description: "A fixed order of steps for a 45-minute design discussion, and what to cut when time runs short."
+order: 1
+group: Framework
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: delivery"
+    url: "https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery"
+---
+
+A design interview is short, open ended and easy to derail. A fixed order of steps keeps you from spending twenty minutes on a database schema and never reaching scaling. The order below is a common one; the exact labels do not matter, the habit does.
+
+## 1. Requirements (about 5 minutes)
+
+Split requirements in two.
+
+- **Functional:** what the system does, as three or four short statements. "Users shorten a URL", "a short URL redirects". Stop at the core. Say out loud what you are leaving out.
+- **Non-functional:** the qualities that will drive the design. Latency targets, availability versus consistency, read-to-write ratio, durability, expected scale. Prefer numbers ("redirect under 100 ms at the 99th percentile") to adjectives ("fast").
+
+Ask which non-functional requirement is the hard one. A system that must never double-charge needs a different design from one that must show a feed in 200 ms.
+
+## 2. Entities and API (about 5 minutes)
+
+List the nouns (user, post, booking) and then the operations on them. Sketch the API as a few endpoints with verbs and resources. This fixes the vocabulary for the rest of the hour and exposes missing requirements early. Do not design every field now.
+
+## 3. High-level design (10 to 15 minutes)
+
+Draw the simplest thing that satisfies the functional requirements: client, service, datastore. Walk each request through it. Make the data model concrete only where it affects the design, for example which key you look things up by.
+
+Resist adding caches and queues yet. A design that works end to end at small scale is the base you will then improve, and it is a safe thing to have on the board if time runs out.
+
+## 4. Deep dives (10 to 15 minutes)
+
+Now go back to the non-functional requirements and make the design meet them. Typical moves:
+
+| Pressure | Typical response |
+| --- | --- |
+| Reads dominate | Cache, read replicas, precomputation |
+| Writes exceed one node | Partitioning, batching, queues |
+| Hot rows or double booking | Locks, optimistic concurrency, single-writer |
+| Slow or multi-stage work | Queue plus workers, workflow engine |
+| Large files | Direct-to-object-storage uploads |
+| Component failure | Replication, retries with idempotency, timeouts |
+
+Pick two or three that matter for this problem rather than listing all of them.
+
+## Working with the interviewer
+
+- Say your assumptions and let them correct you.
+- When there are two reasonable options, name both, state the trade-off in a sentence and choose.
+- If asked a question you have not prepared for, reason from first principles: what is the bottleneck, what is the failure, what is the cheapest fix.
+- Do rough arithmetic when it changes a decision (see the numbers note), and skip it when it does not.
+
+## Time budget
+
+If you are behind at the half-way point, shrink the API and data model, not the deep dives. The interviewer usually wants to see how you handle scale and failure.
+
+## Common mistakes
+
+- Starting with technology ("I would use Kafka") before the requirement that needs it.
+- Designing for a billion users when the requirements say thousands.
+- Never stating a trade-off. Every choice has a cost, and naming it is most of the signal.
+- Ignoring failure. For each component ask what happens when it is slow, down, or returns twice.
+- Treating the interviewer as an audience rather than a collaborator.
+
+## Checklist for the interview
+
+- [ ] Core functional requirements written down, out-of-scope items named
+- [ ] At least one numeric non-functional target
+- [ ] Entities and API listed
+- [ ] A working end-to-end design before any optimisation
+- [ ] Two or three deep dives, each with a stated trade-off
+- [ ] A sentence on failure handling and on what you would monitor

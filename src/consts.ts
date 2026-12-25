@@ -97,6 +97,10 @@ export const NAV_LINKS: Array<{ title: string, path: string }> = [
     path: "/blog",
   },
   {
+    title: "Notes",
+    path: "/notes",
+  },
+  {
     title: "Resume",
     path: "https://drive.google.com/file/d/1Q4bpu82wdt7298aG6yDE3tvIDxEUjpHF/view?usp=sharing"
   }

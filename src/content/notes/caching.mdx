@@ -1,0 +1,72 @@
+---
+title: "Caching: where, how, and when it hurts"
+description: "Cache placement, write strategies, eviction, invalidation, and the failure modes that come with caching."
+order: 3
+group: Core concepts
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: caching"
+    url: "https://www.hellointerview.com/learn/system-design/core-concepts/caching"
+---
+
+A cache keeps a copy of data somewhere cheaper to read than its source. It helps when the same data is read many times, when computing or fetching it is expensive, and when slightly stale data is acceptable. It adds a second copy that can disagree with the first, and most caching bugs are about that disagreement.
+
+## Where caches live
+
+| Layer | Examples | Notes |
+| --- | --- | --- |
+| Client | Browser cache, mobile app | Controlled with HTTP headers; you cannot easily reach into it |
+| CDN or edge | Static assets, cacheable API responses | Good for content shared by many users |
+| In-process | A map inside the application | Fastest, but each instance has its own copy and they drift |
+| Shared cache | A separate cache cluster | One copy for all instances; adds a network hop |
+| Database internals | Buffer pool, query cache | Automatic; not something to rely on for design |
+
+## Read and write strategies
+
+- **Cache-aside (lazy loading):** the application reads the cache, on a miss reads the database, then fills the cache. Simple and the common default. The cache only holds what is asked for. The first read after a miss is slow.
+- **Read-through:** the cache itself loads from the database on a miss. Same effect, with the loading logic inside the cache layer.
+- **Write-through:** writes go to the cache and the database together. Reads see fresh data, writes are slower.
+- **Write-behind (write-back):** writes go to the cache and are flushed to the database later. Fast writes, but data can be lost if the cache fails before the flush. Use it only when that loss is acceptable.
+
+## Eviction and expiry
+
+When the cache is full it must drop something. Least recently used (LRU) is the usual default. Least frequently used suits stable popularity. Expiry times (TTL) bound how stale an entry can be even when invalidation fails, so setting one is a cheap safety net.
+
+## Invalidation
+
+There are three honest options:
+
+1. Let entries expire. Easy; staleness is bounded by the TTL.
+2. Delete or update the entry when the source changes. Fresher, but you must find every writer, and a race can leave stale data: a reader loads the old value, a writer updates and invalidates, then the reader fills the cache with the old value.
+3. Version the key, for example by including a version number or content hash. Old entries simply stop being used.
+
+## Failure modes
+
+- **Stampede (thundering herd):** a popular entry expires and many requests hit the database at once. Mitigate with request coalescing (one loader, others wait), jittered TTLs, or refreshing before expiry.
+- **Hot key:** one key gets traffic beyond what one cache node can serve. Replicate the key, add a small in-process layer in front, or split it into several keys.
+- **Cold start:** an empty cache sends all traffic to the database. Plan capacity for that, or warm the cache first.
+- **Negative lookups:** requests for missing keys always miss and always hit the database. Cache the "not found" result briefly.
+- **Stale data after failed invalidation:** another reason to keep TTLs.
+- **Cache as hidden dependency:** if the system cannot survive without the cache, it is no longer a cache but part of the primary path. Decide deliberately.
+
+## When not to cache
+
+- Data that changes on nearly every read.
+- Data that must be strongly consistent, such as account balances shown before a payment.
+- Workloads with little repetition, where the hit rate will be low.
+- When the database is not actually the bottleneck. Measure first.
+
+## Common mistakes
+
+- Caching without a TTL and without a plan for invalidation.
+- Not mentioning the hit rate, which decides whether the cache is worth having.
+- Caching per-user data in a shared key by accident.
+- Forgetting that a write-behind cache is a durability risk.
+
+## Checklist for the interview
+
+- [ ] Name what is cached, where, and why it is read-heavy
+- [ ] Pick a write strategy and state its failure mode
+- [ ] State eviction policy and TTL
+- [ ] Explain how stale data is bounded
+- [ ] Mention stampede and hot keys if the traffic is skewed

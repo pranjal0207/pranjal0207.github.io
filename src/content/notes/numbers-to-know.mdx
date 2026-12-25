@@ -1,0 +1,74 @@
+---
+title: "Numbers worth knowing for back-of-envelope estimates"
+description: "Approximate orders of magnitude for latency, storage and throughput, and how to use them to make or reject a design."
+order: 2
+group: Core concepts
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: numbers to know"
+    url: "https://www.hellointerview.com/learn/system-design/core-concepts/numbers-to-know"
+---
+
+Estimation in an interview is not about precision. It is about finding out whether a design fits on one machine, needs a cache, or needs partitioning. Everything below is an **approximate, widely quoted order of magnitude**. Real hardware, cloud providers and workloads differ, and these figures drift as hardware changes. Treat them as a way to be right within a factor of ten.
+
+## Latency ladder
+
+| Operation | Rough order |
+| --- | --- |
+| Read from CPU cache or main memory | nanoseconds to about 100 ns |
+| Read from local SSD | tens to hundreds of microseconds |
+| Round trip inside one data centre | around 0.5 ms |
+| Read from a remote in-memory cache (network included) | around 1 ms or less |
+| Disk seek on a spinning disk | several ms |
+| Round trip between continents | 100 ms or more |
+
+The lesson is the ratios: memory is far faster than disk, disk is far faster than a cross-region network call, and a network hop costs more than most computation. Avoid putting a cross-region call on a hot path.
+
+## Throughput and capacity, as rules of thumb
+
+These depend heavily on hardware and the workload, so use them to sanity check only.
+
+- A single well-tuned relational database node commonly handles thousands to low tens of thousands of simple queries per second. Complex queries are far lower.
+- A single in-memory cache node commonly handles on the order of tens of thousands to a hundred thousand simple operations per second.
+- A single application server handles hundreds to a few thousand requests per second depending on the work per request.
+- A modern server can hold hundreds of gigabytes of RAM, and a database node can hold terabytes on disk. "It does not fit on one machine" usually starts at many terabytes, not gigabytes.
+
+## Time and size conversions
+
+A day has about 86,400 seconds, which is close enough to 100,000 for mental arithmetic. So:
+
+- 1 million requests per day is about 10 per second.
+- 100 million per day is about 1,000 per second.
+- Peak traffic is often a small multiple of the average. State your multiplier.
+
+For storage, multiply records by average size, then by replication factor. 1 KB times a billion records is 1 TB before replicas and indexes.
+
+## A worked pattern
+
+Suppose a service stores 500 million items of about 2 KB each and serves 20,000 reads per second at peak.
+
+1. Storage: 500 million times 2 KB is about 1 TB. Add replicas and indexes and plan for a few terabytes. That is one or a few nodes, so storage alone does not force partitioning.
+2. Reads: 20,000 per second is above what one database node reliably serves for non-trivial queries, so a cache or read replicas are reasonable.
+3. Conclusion: replicate and cache first. Partition only if writes or data size later demand it.
+
+The point is the reasoning, and the numbers were chosen for the example.
+
+## Failure modes of estimation
+
+- False precision. "47,213 requests per second" is a red flag; round.
+- Using averages for bursty traffic. Size for peak and for hot keys.
+- Forgetting overheads: replication, indexes, metadata, and the fact that you should not run disks or CPUs near 100 percent.
+- Quoting numbers as if they were facts about your chosen product. Vendor limits change; say "on the order of".
+
+## Common mistakes
+
+- Doing arithmetic for its own sake when the answer would not change the design.
+- Mixing bits and bytes in bandwidth figures.
+- Treating read and write capacity as the same number.
+
+## Checklist for the interview
+
+- [ ] Convert daily volume to per-second and state a peak factor
+- [ ] Estimate storage including replication
+- [ ] Compare the result with a single node's rough capacity
+- [ ] Say what decision the number drives, then move on

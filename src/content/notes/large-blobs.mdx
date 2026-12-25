@@ -1,0 +1,74 @@
+---
+title: "Handling large files and blobs"
+description: "Why large files should bypass your servers, how direct uploads and downloads work, and how to make them resumable."
+order: 10
+group: Patterns
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: large blobs"
+    url: "https://www.hellointerview.com/learn/system-design/patterns/large-blobs"
+---
+
+Images, video, documents and backups are too big to pass through an application server efficiently, and too big to store in an ordinary database. The usual design keeps the bytes in object storage and keeps only a small record about them in the database.
+
+## The basic split
+
+- **Object storage** holds the bytes. It is built for large, immutable objects, scales out, and is cheap per gigabyte. It is not meant for in-place edits or low-latency random small writes.
+- **A database row** holds metadata: owner, name, size, content type, status, and the storage key.
+- **A CDN** in front of storage serves popular downloads from the edge.
+
+## Uploads
+
+Proxying the file through your own servers wastes their bandwidth and memory and makes them part of every transfer. Instead use a **presigned URL**, a time-limited address that lets the client write one specific object straight to storage.
+
+1. Client asks your API to start an upload, sending name, size and type.
+2. API checks authorisation and limits, creates a metadata row with status pending, and returns a presigned URL.
+3. Client uploads directly to storage.
+4. Storage notifies your system (an event) or the client confirms; the row becomes ready.
+
+Safeguards: keep the expiry short, bind the URL to one key, enforce a maximum size, and do not trust the client's claimed type. Scan or validate content before treating it as safe, especially if it will be served to other users.
+
+## Large and unreliable transfers
+
+For big files, use **multipart or chunked upload**: split the file into parts, upload them in parallel, retry only failed parts, then ask storage to assemble them. This gives resumability, since the client records which parts succeeded and continues after a drop. Plan for abandoned uploads: expire incomplete parts with a lifecycle rule so they do not accrue cost.
+
+A checksum per part and for the whole file lets you detect corruption.
+
+## Downloads
+
+Use signed, expiring URLs for private files, and a CDN for public or popular ones. Support range requests so players and resumed downloads can fetch only part of an object. Cache by content version, so a changed file gets a new key rather than needing invalidation.
+
+## Processing
+
+Derived forms (thumbnails, transcoded video, text extraction) are slow, so run them asynchronously after the upload completes (see the multi-step note). Store the outputs as new objects and record their status. Make processing idempotent because the event that triggers it can be delivered twice.
+
+## Syncing and deduplication
+
+For a file-sync product, splitting files into chunks identified by a hash lets you upload only changed chunks and store identical chunks once. The costs are metadata growth, a more complex consistency story between chunk lists and files, and privacy questions around cross-user deduplication.
+
+## Failure modes
+
+- Metadata says ready but the object is missing, or the object exists with no metadata row (orphan). Run reconciliation and lifecycle cleanup.
+- Presigned URLs leaked in logs or shared links. Keep expiries short.
+- A single large file saturating a client's connection or your egress budget.
+- Hot objects: a viral file hitting one storage prefix or one origin. A CDN absorbs most of this.
+- Deleting a file while a derived copy or a cached URL still exists.
+
+## When not to do this
+
+Small payloads (a few kilobytes) are simpler stored in the database or a cache. Data that needs frequent partial updates or transactional edits is not a good fit for immutable objects.
+
+## Common mistakes
+
+- Streaming uploads through the API tier.
+- No resumable upload for large files.
+- Treating the upload as complete when the client says so, with no confirmation from storage.
+- Forgetting cleanup of incomplete uploads and orphans.
+
+## Checklist for the interview
+
+- [ ] Bytes in object storage, metadata in a database
+- [ ] Direct upload with a short-lived signed URL, and the status flow
+- [ ] Chunking and resume for large files
+- [ ] CDN and range requests for downloads
+- [ ] Asynchronous processing and cleanup of orphans
