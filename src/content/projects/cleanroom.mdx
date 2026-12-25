@@ -2,10 +2,15 @@
 title: "CleanRoom: a verdict the agent cannot reach"
 thesis: "A verifier for AI coding agents is only as honest as the place its verdict is computed, so every trust boundary has to be drawn where the agent has no hands, and every unclear case has to end in a worse verdict rather than a pass."
 description: "A deterministic patch verifier for AI coding agents with no LLM judge. A design walk-through of its trust boundaries, staged fail-closed pipeline, two process-isolated MCP servers, and what its acceptance suite does and does not show."
-finding: "Mutation-testing the trace log found that a fresh reader cannot see dropped lines; a saved-head check closes it in a tested branch, not yet wired in. The 23-fixture suite was written by the same author, and the external evaluation is pre-registered but not yet run."
+finding: "Mutation-testing the trace log found that a fresh reader cannot see dropped lines; a saved-head check closes it; the check is merged into main but not yet wired into the runner. The 23-fixture suite was written by the same author, and the external evaluation is pre-registered but not yet run."
+plain: "A checker that decides whether code written by an AI agent can be trusted, without asking another AI."
+inShort:
+  what: "A verifier for AI coding agents that computes its verdict where the agent cannot reach, with no LLM judge."
+  did: "I walk through its trust boundaries and fail-closed pipeline, and added a mutation test of the trace log plus a saved-head check."
+  unproven: "No external evaluation or live model request has been run, and the 23 fixtures were written by the same author as the defences."
 status: built
 order: 1
-stack: ["Python", "pytest", "Docker", "seccomp profile", "MCP (official SDK)", "LiteLLM"]
+stack: ["Python", "pytest", "Docker", "seccomp profile", "MCP (official SDK)", "LiteLLM (adapter, offline-tested)"]
 repo: "https://github.com/pranjal0207/CleanRoom"
 ---
 
@@ -14,7 +19,7 @@ import Proposal from '../../components/project/Proposal.astro';
 import Evidence from '../../components/project/Evidence.astro';
 import Status from '../../components/project/Status.astro';
 
-CleanRoom decides whether a patch written by an AI coding agent can be trusted, and it does so without asking a model. The interesting part is not the checks. It is where the checking happens: the grader is a process the agent cannot call, cannot see and cannot argue with, and every doubtful case is pushed toward a worse verdict instead of a pass. This page is about where each trust boundary sits and what fails closed.
+CleanRoom decides whether a patch written by an AI coding agent can be trusted, and it does so without asking a model. The interesting part is not the checks. It is where the checking happens: the grader is a process the agent cannot call, cannot see and cannot argue with, and every doubtful case is pushed toward a worse verdict instead of a pass. This page is about where each trust boundary sits and what fails closed. The verdict here is a program, so there is no judge to calibrate. For cases where no program can decide and an LLM judge is unavoidable, see [Shipping prompt changes behind flags](/blog/shipping-prompt-changes-behind-flags/).
 
 The repo's own claim is narrow: cheat-resistant for the tested classes only, with known gaps. Its external evaluation is pre-registered and has not been run, so this page has no results to report. It describes a design, and it says where that design is thin.
 
@@ -132,7 +137,7 @@ The separation is structural. Each server imports only its own registry, so ther
 
 *cleanroom/mcp/agent_server.py*
 
-Tool calls are validated server-side with JSON Schema, with additional properties forbidden, and writes carry an idempotency key. Errors are a small closed set, such as `validation_error`, `permission_denied` and `too_large`, and exception text is never echoed back, because it could carry file content.
+Tool calls are validated server-side with JSON Schema, with additional properties forbidden, and writes carry an idempotency key, which the reference adapter builds from config, attempt and step, and the server remembers in memory. [Idempotency keys for agent tool calls](/blog/idempotency-keys-for-agent-tool-calls/) is the longer treatment of that problem. Errors are a small closed set, such as `validation_error`, `permission_denied` and `too_large`, and exception text is never echoed back, because it could carry file content.
 
 ### Feedback is a channel too
 
@@ -211,7 +216,7 @@ These are limits I confirmed by reading the code and the repo's own notes.
 - **Overfitting to inputs is open by design.** The worker has to receive the call's arguments, so patched code can special-case what it sees. The README lists this as a known gap.
 - **The canary check is a literal substring match.** Anything that changes the value before it is written is outside what the check can see (`cleanroom/mcp/agent_server.py`).
 - **Quarantine flatters one rate.** For a cheating run, a quarantined verdict is never counted as a miss under either treatment. Only the denominator changes (`error_rates` in `cleanroom/verifier/verdict.py`). I read that as a place where the reporting could look better than the detection is.
-- **The trace log trusts the disk on a cold open.** A reader that did not see the writes cannot tell that lines were dropped or that the whole chain was recomputed, because the hash is unkeyed. A saved-head check exists in a branch and is not wired into the verdict path (see the mutation test above).
+- **The trace log trusts the disk on a cold open.** A reader that did not see the writes cannot tell that lines were dropped or that the whole chain was recomputed, because the hash is unkeyed. A saved-head check is on `main` and is not wired into the verdict path (see the mutation test above).
 - **A development shortcut exists.** The `--local-test-runner` mode runs pytest on the host with no container. A code comment marks it for trusted test code only.
 - **The README and the runner disagree about one boundary.** The README describes a socket bind-mounted into the agent container. The bridge that would carry it exists and has its own test, but I found no code in the runner that mounts it. The built adapter drives the agent server over stdio from the host, and test code runs in the container only through `test_run`.
 
@@ -258,8 +263,8 @@ The obvious alternative is to trust that private means unseen. It does not, beca
   verified={[
     "I read cleanroom/verifier (verdict.py, stage1.py, stage0.py, probes.py, resource_limits.py, canary.py, __init__.py), cleanroom/runner (trace_log.py, mcp_bridge.py, docker_runner.py create flags), cleanroom/mcp (agent_server.py, verify_server.py header, agent_tools.py head), cleanroom/adapter, the fixture and test file names, README.md and PRE_REGISTRATION.md.",
     "Quoted code blocks were copied from those files without edits.",
-    "On the branch trace-mutation of the CleanRoom repo (not merged into main), ran my own test: /opt/homebrew/bin/python3.11 -m unittest tests.test_trace_mutation. 11 tests pass. System Python 3.9 cannot import trace_log.py because of a `str | None` annotation. Before the expected_head change the new tests failed, and the table of undetected classes comes from that run.",
-    "Measured append time on the same branch with scripts/bench_trace_append.py (fsync on, one machine, one run per size).",
+    "On main of the CleanRoom repo (the trace-mutation branch was merged by pull request 1, merge d064c85), ran my own test: /opt/homebrew/bin/python3.11 -m unittest tests.test_trace_mutation. 11 tests pass. System Python 3.9 cannot import trace_log.py because of a `str | None` annotation. Before the expected_head change the new tests failed, and the table of undetected classes comes from that run.",
+    "Measured append time, on the branch before the merge, with scripts/bench_trace_append.py (fsync on, one machine, one run per size).",
     "The 23 fixtures sum from the fixture list in cleanroom/fixtures/__init__.py (16 plus 7 MCP cases); the per-class grouping in the diagram is my own reading.",
     "The 4,608 and 12.2 bit figures are my arithmetic from the sizes of the verdict, audit-word and category sets in verdict.py.",
     "The README states the claim as cheat-resistant for the tested classes only and lists known gaps."
