@@ -24,7 +24,7 @@ This post covers when to choose which, the architecture of a cascade, the cost m
 | Calibrated confidence | The score must mean what it says: 90% confidence is right about 90% of the time | The threshold becomes a real knob |
 | Threshold from a contract | Choose a precision target, derive the threshold from it | The behaviour is a promise, not a magic number |
 | Explicit unknown | Low confidence and out-of-scope inputs are routed, not forced into a label | New categories surface instead of hiding |
-| Fallback feeds training | Every fallback answer becomes a labelled example | Coverage grows over time without extra labelling work |
+| Fallback feeds training | Fallback answers become candidate training examples; calibration uses a separate human-checked sample | Coverage grows with much less labelling work |
 
 ## When a classifier fits
 
@@ -128,6 +128,20 @@ def pick_threshold(confidence, correct, target_precision=0.97):
     return conf[k], (k + 1) / len(conf)              # threshold, coverage
 ```
 
+Picking the threshold and reporting its precision on the same examples is optimistic: the cut was chosen because it passed. Pick it on one split, confirm it on another that played no part, and report a lower confidence bound, not only the point estimate. The Wilson score bound is enough:
+
+```python
+from math import sqrt
+
+def wilson_lower(correct, n, z=1.96):
+    p = correct / n
+    centre = p + z * z / (2 * n)
+    spread = z * sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return (centre - spread) / (1 + z * z / n)
+```
+
+At 291 correct out of 300 answered (97%), the lower bound is about 94%, so 300 examples cannot show that the contract holds. Precision by rank is also not monotone: it can dip below the target and recover, and `good[-1]` then picks a cut beyond the dip, where the answers nearest the threshold are much worse than the average. Plot the curve before trusting the number.
+
 Two benefits follow. A stakeholder can read the contract without knowing what a threshold is. And when you retrain, you re-derive the threshold from the same contract instead of re-tuning by feel.
 
 ## Handling the unknown
@@ -175,7 +189,7 @@ Store the threshold with the model version, derived from the contract at trainin
 - **Per-class precision and recall** on a rolling labelled sample, not only overall accuracy.
 - **Audit disagreement rate** from the shadow audit above.
 
-**Retrain on a schedule**, using fallback answers and reviewed disagreements as new labels. After each retrain, re-run the calibration and re-derive the threshold from the contract before shipping.
+**Retrain on a schedule**, using fallback answers and reviewed disagreements as new labels. These are not a fair sample: fallback inputs are the ones the classifier was unsure about, and the language model's label is not the truth. Train on them if they help, but calibrate and derive the threshold only from a random sample of traffic that a person has checked, held out from training. The shadow audit already collects half of this; have someone check its labels, on both sides of the threshold. After each retrain, re-run the calibration and re-derive the threshold from the contract on that sample before shipping.
 
 ## Where it goes wrong
 
@@ -192,3 +206,9 @@ Store the threshold with the model version, derived from the contract at trainin
 ## Takeaway
 
 Use a large model to explore a problem and a small model to run it. Put the small model first, calibrate its confidence, and define its threshold as a precision contract. Let the fallback path pay for itself by producing the labels that make the next version better, and audit the confident path so you know what the cheap answers cost you.
+
+## What was run
+
+- **Run**, on synthetic data with scikit-learn 1.5.1 and NumPy 1.26.4: the `CalibratedClassifierCV` snippet on a generated multi-class problem, `pick_threshold` (threshold picked on one split, precision checked on another) and `wilson_lower`, including the 291 of 300 figure.
+- **Assumed, not measured:** the cost and latency table and everything computed from it, and the curve in the precision and coverage figure.
+- **Not run:** no real labelled data, no language model, no cascade and no deployment. The ideas and operating advice are design, not results.

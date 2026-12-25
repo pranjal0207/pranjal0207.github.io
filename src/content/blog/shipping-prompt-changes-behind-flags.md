@@ -3,6 +3,7 @@ title: "Shipping Prompt Changes Behind Feature Flags"
 description: "A design for treating prompts as versioned, flagged, gated artifacts: a registry, a stable router, a rollout state machine, eval gates, and rollback that does not need a code deploy."
 pubDate: 2026-06-02
 tags: ["Software Engineering", "AI"]
+related: "cleanroom"
 ---
 
 A one-line prompt edit can change an application's behaviour as much as a large code change. Teams that would never deploy untested code often edit a prompt in production and hope for the best.
@@ -65,7 +66,7 @@ class PromptVersion:
     status: str          # DRAFT, CANARY, ROLLED_OUT, RETIRED
 ```
 
-Pin the model in the record. A prompt tuned for one model is a different artifact on another, and silent upgrades break that link.
+Pin the model in the record. A prompt tuned for one model is a different artifact on another, and silent upgrades break that link. Providers retire pinned model ids, so pinning also needs a re-pin plan: watch for the retirement notice and take the replacement model through the same gate as a new version.
 
 ## Stable routing
 
@@ -111,7 +112,7 @@ The offline gate is only as good as its test set. Build it from four sources:
 
 Tag each case with a category so the gate reports **per slice**, not only overall. A change that improves the average while breaking one category should fail. Start with 50 to 200 cases and grow the set over time.
 
-Score with deterministic checks first (schema valid, required fields present, length limits, forbidden strings). Use a model as a judge only for qualities you cannot check mechanically, and calibrate that judge against human labels on a sample. Keep a **frozen subset** you never tune against, so the gate cannot be overfitted.
+Score with deterministic checks first (schema valid, required fields present, length limits, forbidden strings). Use a model as a judge only for qualities you cannot check mechanically, and calibrate that judge against human labels on a sample. Keep a **frozen subset** you never tune against, so the gate cannot be overfitted. Where the check can be a program, I would not use a judge at all: [CleanRoom](/projects/cleanroom/), a patch verifier I built, decides without a model judge.
 
 ## Gates and metrics
 
@@ -143,6 +144,8 @@ def z_two_proportions(x1, n1, x2, n2):
     se = sqrt(p * (1 - p) * (1 / n1 + 1 / n2))
     return (p1 - p2) / se        # |z| > 1.96 is roughly 95% confidence
 ```
+
+Both the formula and this test assume that requests are independent. Routing is per user, so one user's requests are correlated, and the calculation understates the variance: the real sample needed is larger and a "significant" z is weaker than it looks. Analyse one number per user, or use cluster-robust standard errors.
 
 The rollout plan itself belongs in configuration, reviewed like code:
 
@@ -211,7 +214,7 @@ def paired_diff_ci(stable_scores, candidate_scores, n_boot=2000, alpha=0.05):
     return sum(diffs) / len(diffs), (lo, hi)
 ```
 
-If the interval for the mean difference sits clearly below zero, stop before any user is affected. The costs are extra model calls and the need for an automatic scorer, which is why the offline eval set matters. The benefit is a regression caught with zero user exposure.
+If the interval for the mean difference sits clearly below zero, stop before any user is affected. The costs are extra model calls (shadowing all traffic roughly doubles model spend, so sample if that matters) and the need for an automatic scorer, which is why the offline eval set matters. The benefit is a regression caught with zero user exposure.
 
 ### 3. Turn production corrections into eval cases
 
@@ -259,3 +262,8 @@ The flag service is part of the control plane, and it will be unavailable someti
 
 A prompt is part of the program's behaviour. Give it an immutable version, a stable router, a gated rollout with automatic rollback, and logs that name the version. The flag is what makes a bad prompt a minor incident rather than a redeploy.
 
+## What was run
+
+- **Run**, on synthetic data: `bucket` (the same input gives the same bucket, the 100 buckets are close to uniform over 100,000 made-up user ids, and raising the percentage only adds users), `z_two_proportions` and `paired_diff_ci` on generated counts and scores.
+- **Computed, not measured:** the 3,600 requests per arm follows from the assumed 10% baseline and 2 point change.
+- **Not run:** there is no registry, flag service, prompt client, shadow stage or rollout here. The `PromptVersion` record, the YAML plan, the `flag.set` call and the bundle hash are illustrations.
