@@ -1,0 +1,71 @@
+---
+title: "Pushing realtime updates to clients"
+description: "Polling, long polling, server-sent events and WebSockets, and how to fan updates out across many servers."
+order: 8
+group: Patterns
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: realtime updates"
+    url: "https://www.hellointerview.com/learn/system-design/patterns/realtime-updates"
+---
+
+Some features need the client to learn about changes quickly: chat, notifications, live scores, collaborative editing. Two questions decide the design. How does the update get from the server to the client, and how does it get to the right server in the first place?
+
+## Client to server delivery options
+
+| Option | How it works | Fits | Costs |
+| --- | --- | --- | --- |
+| Short polling | Client asks on a timer | Slow-changing data, simple clients | Wasted requests; latency up to the interval |
+| Long polling | Server holds the request until there is news or a timeout | Moderate update rates, restrictive networks | Reconnect on every event; many open requests |
+| Server-sent events | One-way stream over HTTP from server to client | Notifications, feeds, progress | Server to client only; per-connection state |
+| WebSockets | Persistent two-way connection | Chat, games, collaboration | Stateful connections; load balancing and scaling are harder |
+
+Choose the simplest option that meets the latency need. Polling every few seconds is acceptable for many dashboards and avoids stateful servers entirely.
+
+## The hard part: many servers
+
+With persistent connections, a user is attached to one particular server. When an event occurs, you need to find the servers holding the relevant connections. Typical approaches:
+
+- **Publish and subscribe:** each connection server subscribes to the topics its users care about on a shared broker. The event is published once and delivered to the servers that subscribed. Simple and scales to many topics. Delivery is usually at most once on a simple pub/sub, so a missed message is lost unless you add something else.
+- **Connection registry:** store which server holds each user, then send directly. More precise, but the registry must stay accurate as connections come and go.
+- **Partition by key:** route all connections for a room or document to the same server, so the event stays local. Efficient, but hot rooms become hot servers.
+
+## Reliability
+
+A connection can drop at any time. Make the client able to resume:
+
+- Give events increasing ids or offsets and let the client ask for everything after the last one it saw.
+- Keep a recent history (a log or table) to serve that catch-up.
+- Make handling idempotent, since an event may arrive twice during a reconnect.
+
+Without that, a realtime channel is only a hint and the client must fall back to fetching state.
+
+## Scaling and operations
+
+- A server can hold a limited number of connections, bounded by memory and file descriptors. Estimate connections per node and the number of nodes.
+- Reconnect storms after a deploy or an outage can overwhelm the system. Use jittered backoff on clients and drain connections gradually.
+- Heartbeats detect dead connections; idle timeouts at load balancers and proxies can silently close them.
+- Fan-out to a very large audience (a live event with millions of viewers) is costly. Consider batching, sampling, or a CDN-style distribution for the broadcast part.
+
+## Ordering and consistency
+
+Ordering is only guaranteed where you create it, for example per conversation using a sequence number. Across conversations there is no global order unless you pay for one. Say which ordering the feature needs.
+
+## When realtime is the wrong choice
+
+When updates are rare, when a few seconds of delay is fine, or when the client environment cannot keep connections open. A notification that arrives through the operating system's push service may suit mobile better than a socket held open in the background.
+
+## Common mistakes
+
+- Using WebSockets by default when polling or server-sent events would work.
+- Ignoring how an event reaches the connection's server.
+- No resume mechanism, so a dropped connection loses data silently.
+- Not planning for reconnect storms.
+
+## Checklist for the interview
+
+- [ ] State the latency requirement and pick the simplest transport that meets it
+- [ ] Explain how events find the right server
+- [ ] Give each event an id and describe catch-up after a disconnect
+- [ ] Estimate connections per node
+- [ ] Say what ordering is guaranteed and where

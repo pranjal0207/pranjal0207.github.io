@@ -1,0 +1,73 @@
+---
+title: "Multi-step processes and long-running tasks"
+description: "Queues, workers, sagas and workflow engines: how to run work that is slow, has several steps, or must survive failure."
+order: 9
+group: Patterns
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: multi-step processes"
+    url: "https://www.hellointerview.com/learn/system-design/patterns/multi-step-processes"
+  - label: "Hello Interview: long-running tasks"
+    url: "https://www.hellointerview.com/learn/system-design/patterns/long-running-tasks"
+---
+
+Some requests cannot finish inside a normal request-response cycle: video transcoding, report generation, an order that touches payment, inventory and shipping. Two related problems appear. The work is slow, so the caller should not wait. And the work has several steps, so a failure in the middle must leave things in a known state.
+
+## Slow work: accept, queue, process, report
+
+1. The API validates the request, records a job with an id and status, puts a message on a queue, and returns the id at once.
+2. Workers take messages, do the work and update the status.
+3. The client polls the status, receives a push notification, or is called back on a webhook.
+
+Benefits: the API stays fast, workers scale separately, and bursts are absorbed by the queue.
+
+## Delivery guarantees and idempotency
+
+Most queues deliver a message at least once: if a worker crashes after finishing but before acknowledging, the message comes again. "Exactly once" end to end is not something a queue alone provides. The practical answer is **idempotent handlers**: processing the same job twice has the same effect as once. Techniques include an idempotency key checked against a stored record, conditional writes, and natural keys (set the status to done rather than add one).
+
+Also decide:
+
+- **Visibility timeout or lease:** how long a worker may hold a message before it reappears. Too short causes duplicate work, too long delays recovery.
+- **Retries:** use backoff with a maximum count, so a permanently failing job does not loop forever.
+- **Dead-letter queue:** park poison messages for inspection.
+- **Ordering:** most queues order only loosely. If order matters per entity, partition by that entity's key, as in a partitioned log.
+- **Backpressure:** a queue that grows without bound is a delayed outage. Monitor depth and age of the oldest message, and decide when to reject new work.
+
+## Several steps: sagas and orchestration
+
+When a business operation spans services, you cannot wrap it in one database transaction. Two styles are common:
+
+| Style | How it works | Strength | Weakness |
+| --- | --- | --- | --- |
+| Choreography | Each service reacts to events from the others | Loose coupling, no central component | The whole flow is hard to see and debug |
+| Orchestration | A coordinator calls each step and tracks state | Clear flow and one place for retries | The coordinator is another thing to run and keep correct |
+
+Either way, each step needs a **compensating action** for when a later step fails (refund the payment, release the stock). Compensations must also be idempotent, and some steps cannot be undone (an email sent), which should come last or be treated specially.
+
+## Workflow engines
+
+A durable workflow engine stores the progress of each workflow, so after a crash it resumes where it left off, and it handles timers, retries and waiting for external events for you. This is attractive when flows are long (hours or days), have many steps, or need reliable human or timer steps. The costs are an extra system to operate, a programming model with rules (for example, workflow code often has to be deterministic), and the temptation to put heavy work inside the coordination logic. A plain queue and a status table is enough for a single slow step.
+
+## Keeping state and messages consistent
+
+A common bug is updating a database and then publishing a message, with a crash between the two. One fix is the **outbox pattern**: write the message to a table in the same transaction as the data change, and have a separate process publish from the table. This gives at-least-once publishing, so consumers must still be idempotent.
+
+## When it is the wrong choice
+
+When the work is fast enough to do inline, when the user needs the result immediately and cannot wait, or when the added states (queued, running, failed) cost more complexity than they save.
+
+## Common mistakes
+
+- Assuming exactly-once delivery.
+- No retry limit and no dead-letter handling.
+- Compensations that are missing or not idempotent.
+- Publishing a message and writing the database as two unrelated steps.
+- Not telling the user what state their request is in.
+
+## Checklist for the interview
+
+- [ ] Say why the work cannot be synchronous
+- [ ] Show the job record and status values
+- [ ] State the delivery guarantee and how handlers are idempotent
+- [ ] Describe retries, dead letters and backpressure
+- [ ] For multi-step flows, give the compensation for each step

@@ -1,0 +1,59 @@
+---
+title: "Dealing with contention"
+description: "How to keep concurrent updates correct: transactions, locks, optimistic concurrency, queues, and distributed coordination."
+order: 7
+group: Patterns
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: dealing with contention"
+    url: "https://www.hellointerview.com/learn/system-design/patterns/dealing-with-contention"
+---
+
+Contention appears when many requests try to change the same thing at once: the last ticket, one account balance, a unique name, a shared counter. The failure is a lost update or an invariant broken, such as selling seat 12A twice. The tools below differ in cost and in how they behave under heavy load.
+
+## First, a transaction on a single database
+
+If all the data lives in one database, start there. A transaction with the right isolation can make "check then update" atomic. Two common forms:
+
+- **Pessimistic locking:** lock the row first (for example with a select that locks rows for update), then check and write. Correct and simple. Other writers wait, so throughput drops under heavy contention, and holding locks across a slow step (a payment call) is dangerous.
+- **Optimistic concurrency:** read the row with a version, write only if the version is unchanged, retry or fail otherwise. No waiting, which is good when conflicts are rare. When conflicts are frequent, retries pile up and wasted work grows.
+
+A third form is a single atomic statement, such as an update that decrements stock only where stock is greater than zero. Where you can express the rule in one statement, this is often the simplest and fastest option.
+
+## Isolation levels in one paragraph
+
+Weaker levels allow anomalies such as reading changed data twice or two transactions making decisions from the same stale snapshot (write skew). Stronger levels prevent more but cost throughput or cause aborts. Defaults differ between databases, so check rather than assume. Do not claim a level is safe without saying which anomaly matters for your invariant.
+
+## Reservations with expiry
+
+For things users hold before paying, a lock held through the whole checkout does not work. Instead create a short reservation with an expiry time: mark the item as held, give the user a window, and release it automatically if the window passes. The failure modes are expiry that never runs, a payment finishing just after the hold expired, and users hoarding items. Decide how a late payment is handled.
+
+## When the data is in several places
+
+- **Two-phase commit** coordinates a commit across stores. It is correct when it works but blocks if the coordinator fails, and it ties your availability to every participant.
+- **Saga:** a sequence of local transactions with compensating actions to undo earlier steps on failure. Higher availability, but intermediate states are visible and compensations must be idempotent.
+- **Single owner:** route every operation on one entity to one node or queue partition so they are processed one after another. Removes locking but limits throughput per entity.
+
+## Distributed locks
+
+A lock service gives mutual exclusion across machines. Locks need a lease (expiry) so a crashed holder does not block forever, but then a slow holder may keep working after its lease ended. A fencing token, a number that increases with each lock grant and is checked by the resource, protects against that stale holder. Prefer a design that does not need a distributed lock when a database constraint or a single owner can do the job.
+
+## Hot rows
+
+If thousands of requests hit one row, locking will serialise them regardless of method. Options: split the value into shards and sum, queue the updates and apply in batches, or accept approximate values for displays while keeping an exact count where it matters.
+
+## Common mistakes
+
+- Check then write in application code with no lock, constraint or version.
+- A lock that never expires, or a lease with no fencing.
+- Optimistic retries in a hot spot, causing a retry storm.
+- Distributed transactions where a unique constraint would do.
+- Not saying what the user sees when they lose the race.
+
+## Checklist for the interview
+
+- [ ] State the invariant that must not break
+- [ ] Start with the single-database option and say why it is or is not enough
+- [ ] Pick pessimistic or optimistic based on expected conflict rate
+- [ ] Give a reservation or expiry rule for held resources
+- [ ] If distributed, name the coordination method and its failure mode

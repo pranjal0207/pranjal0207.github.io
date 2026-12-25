@@ -1,0 +1,65 @@
+---
+title: "Which technology when: a short selection sheet"
+description: "Common building blocks, what each is good at, and the situations where it is the wrong tool."
+order: 11
+group: Technology
+updated: 2026-12-25
+sources:
+  - label: "Hello Interview: key technologies"
+    url: "https://www.hellointerview.com/learn/system-design/in-a-hurry/key-technologies"
+---
+
+In an interview you rarely need product details. You need to say what kind of component you want, why, and what it costs. Name a product to be concrete, but justify it by its properties. The summary below is general and simplified; check current documentation before relying on any specific limit or default.
+
+## Quick comparison
+
+| Need | Typical choice | Why | Wrong when |
+| --- | --- | --- | --- |
+| Relational data, transactions, joins | A relational database such as PostgreSQL | Strong consistency, rich queries, mature tooling | One node cannot hold the data or write rate, and the workload cannot be partitioned |
+| Huge key-based access at predictable latency | A partitioned key-value or wide-column store (for example DynamoDB, Cassandra) | Scales by key, high write throughput | You need ad hoc queries, joins or multi-row transactions |
+| Fast shared in-memory data | An in-memory store such as Redis | Very low latency, rich data types | Data must be durable and large; memory is the cost driver |
+| Full-text search and filtering | A search engine such as Elasticsearch | Inverted indexes, relevance ranking | Used as the only source of truth |
+| Durable ordered event stream | A log such as Kafka | Replay, many consumers, high throughput | You need per-message routing and acknowledgement semantics only |
+| Simple task queue | A message queue (for example SQS, RabbitMQ) | Per-message acknowledgement, retries | You need replay or long retention |
+| Large files | Object storage such as S3 | Cheap, durable, scales | Frequent small in-place updates |
+| Long-lived multi-step flows | A workflow engine | Durable state, timers, retries | A single slow step that a queue can handle |
+| Coordination, leader election, config | A consensus-based store such as ZooKeeper or etcd | Strong consistency for small data | Used as a general database |
+| Spreading load, TLS, routing | Load balancer, API gateway | Central place for auth, limits, routing | Adding it with no need |
+
+## Notes on a few of them
+
+**Relational databases** are the default starting point. They give transactions and constraints, which solve most correctness problems for you. Scale them with indexes, replicas and caching before partitioning.
+
+**Key-value and wide-column stores** require you to design tables around the queries you will run, often duplicating data. In return you get horizontal scale. Eventual consistency is common as an option or default; check the mode offered.
+
+**Redis** keeps data in memory and can persist it: periodic snapshots capture the dataset at intervals, and an append-only log records each write, with a configurable sync policy. With default-style settings a crash can lose the most recent writes, so it is usually a cache or a store for data that can be rebuilt, unless you configure for durability and accept the cost. Commands are executed one at a time on a single thread per instance, which makes single commands atomic and gives you simple counters, locks with expiry, sorted sets for leaderboards, and rate limiting.
+
+**Kafka** is a partitioned, replicated log. Ordering is guaranteed **only within a partition**, so choose the message key to put related events together. Consumers in a group split the partitions among them, so parallelism is capped by the partition count. Messages stay for a retention period and can be replayed. It is not a per-message work queue with individual acknowledgement.
+
+**Search engines** index data for text queries and are usually near-real-time: a new document appears after a short refresh delay. Keep the system of record elsewhere and feed the index from it, accepting that it can lag or be rebuilt.
+
+**Object storage** gives large-scale durability at low cost per byte, and strong read-after-write behaviour on many modern services, though you should confirm for the one you use.
+
+## How to talk about a choice
+
+1. State the access pattern first: lookups by key, range scans, search, aggregation, streaming.
+2. State the consistency and durability needs.
+3. Give the scale in rough numbers.
+4. Pick the component and name the trade-off you accept.
+5. Say what would make you change your mind.
+
+## Common mistakes
+
+- Picking a product because it is fashionable, with no stated access pattern.
+- Using a cache or search index as the only copy of the data.
+- Using Kafka as a database, or a database as a queue under high load.
+- Saying a store is "fast" or "scalable" without saying for which operations.
+- Adding many components when a relational database and a cache would do.
+
+## Checklist for the interview
+
+- [ ] Access pattern named before technology
+- [ ] One sentence on why a relational database is or is not enough
+- [ ] Source of truth identified; every other copy marked as derived
+- [ ] Consistency and durability stated for each store
+- [ ] The cost or limit of each component stated plainly
