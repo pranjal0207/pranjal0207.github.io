@@ -3,20 +3,21 @@ title: "Idempotency Keys for Agent Tool Calls"
 description: "An agent that retries a failed tool call can charge a card twice. A detailed design for idempotency at the tool layer: key derivation, an atomic storage protocol with leases and fencing, failure modes, testing and operations."
 pubDate: 2026-03-14
 tags: ["Software Engineering", "AI"]
+related: "cleanroom"
 ---
 
 When a network call times out, the caller does not know whether the server acted. The usual fix is to retry. That is safe for reads and dangerous for writes. A retried "send refund" can refund twice.
 
 Agents make this worse. A model that loses a tool result often decides to call the tool again, and it has no notion that the first call may have succeeded. The retry logic lives in the model's reasoning, which you cannot unit test the way you test a function. It may retry immediately, retry with slightly different arguments, or retry three steps later after "forgetting" the first attempt.
 
-This post describes a design that moves the protection out of the model and into the tool layer. It covers the requirements, the alternatives I would reject, the key and storage design, the concurrency protocol, failure modes, testing and day-to-day operations.
+This post describes a design that moves the protection out of the model and into the tool layer. It covers the requirements, the alternatives I would reject, the key and storage design, the concurrency protocol, failure modes, testing and day-to-day operations. A related place this shows up in my own work: the agent server in [CleanRoom](/projects/cleanroom/) asks for an idempotency key on writes.
 
 ## The core design in one page
 
 | decision | rule | what it prevents |
 |---|---|---|
 | Enforce in trusted code | The tool layer owns keys and checks, never the model or the prompt | Duplicates caused by a model that lost context |
-| Identity is the operation | The key covers run, step, tool and canonical arguments, not the attempt | A new key on every retry |
+| Identity is the operation | By default the key covers run, step, tool and canonical arguments, not the attempt. A tool with a declared identity drops the step and keys on business fields | A new key on every retry |
 | One atomic write decides ownership | A conditional insert with a lease is the only way to start work | Two workers executing the same step |
 | Fence every completion | Results are written only by the current lease owner | A stalled worker overwriting the real result |
 | The key travels downstream | The provider receives the same key | A crash between the effect and the bookkeeping |
@@ -80,6 +81,18 @@ key = hash(run_id, step_index, tool_name, canonical_args)
 
 Do not derive it from a timestamp, a random UUID, or a tool-call id emitted by the model. Each of those changes on retry, and a changed key means a second side effect.
 
+### What this does not cover
+
+The key above protects retries of the **same step**: the runtime re-sends a call, or a new worker resumes it. It does not protect the case where the model loses a result and decides to call the tool again. That is normally a new step, so `step_index` differs, the key differs and the effect runs twice.
+
+For tools that declare a business identity ([idea 2](#2-a-declarative-tool-contract)) there is a second mode:
+
+```
+key = hash(tool_name, canonical(identity_fields), operation_id)
+```
+
+The same order and amount now map to the same key however many steps later the model asks, until the row expires. The price is that an intentional second identical refund is treated as a replay unless the caller supplies a new `operation_id`. That id has to come from trusted code or a user confirmation, never from the model. This trades a duplicate effect for a wrongly suppressed one, and which is worse depends on the tool. It is a design; I have not built or tested this mode.
+
 ### Canonicalization
 
 Hashing `json.dumps(args)` is not enough, because key order and number formatting vary. A minimal canonical form:
@@ -139,7 +152,7 @@ CREATE INDEX idempotency_created_at ON idempotency (created_at);  -- for expiry 
 - A row in `DONE` is replayed: return `response`.
 - A row in `IN_PROGRESS` with an unexpired lease is a concurrent duplicate: return a retryable "in progress" error, not a second execution.
 - A row in `IN_PROGRESS` with an expired lease belongs to a dead or stalled worker: the next caller takes the lease and runs the step.
-- A row in `FAILED` may be retried only if the side effect is known not to have happened. Otherwise surface the failure.
+- A row in `FAILED` means the side effect is known not to have happened, so the next call with the same arguments may run it again. Only a definite rejection may write this state; an unknown outcome stays `IN_PROGRESS`.
 
 ## The atomic acquire
 
@@ -149,16 +162,19 @@ The most important line in the design is the one that decides who owns the opera
 INSERT INTO idempotency (key, args_hash, status, owner_token, lease_expires_at)
 VALUES ($1, $2, 'IN_PROGRESS', $3, now() + interval '30 seconds')
 ON CONFLICT (key) DO UPDATE
-   SET owner_token = EXCLUDED.owner_token,
+   SET status = 'IN_PROGRESS',
+       owner_token = EXCLUDED.owner_token,
        lease_expires_at = EXCLUDED.lease_expires_at
- WHERE idempotency.status = 'IN_PROGRESS'
-   AND idempotency.lease_expires_at < now()
+ WHERE (idempotency.status = 'FAILED'
+        OR (idempotency.status = 'IN_PROGRESS' AND idempotency.lease_expires_at < now()))
    AND idempotency.args_hash = EXCLUDED.args_hash
 RETURNING owner_token;
 ```
 
-- If the statement returns a row, this worker owns the operation: either it inserted a new row or it took over an expired lease.
+- If the statement returns a row, this worker owns the operation: it inserted a new row, took over an expired lease, or reopened a `FAILED` one.
 - If it returns nothing, read the existing row and decide: `DONE` means replay, a live lease means `RetryLater`, and a different `args_hash` means a caller bug.
+
+When the key hashes all the canonical arguments, the same key cannot arrive with a different `args_hash`. The conflict check matters only when the key covers a declared subset of them. Then hash the fields that change the effect and leave free text out, or a reworded note becomes a caller bug.
 
 Any store with an atomic conditional write works. A key-value store with compare-and-set is enough. A read followed by a separate write is not.
 
@@ -337,7 +353,7 @@ def refund(order_id: str, amount: Decimal, note: str = "") -> Refund: ...
 
 ### 3. Key on plan nodes, not step positions
 
-`step_index` breaks when the agent replans. Inserting one step shifts every later index, and a replayed run then produces different keys for effects that already happened. Use a stable **plan node id** assigned when the step is first planned, and keep it when the plan is edited. Positions are for display; ids are for identity.
+`step_index` breaks when the agent replans. Inserting one step shifts every later index, and a replayed run then produces different keys for effects that already happened. Use a stable **plan node id** assigned when the step is first planned, and keep it when the plan is edited. Positions are for display; ids are for identity. This helps with replanning, not with the lost-result re-call above, which the agent plans as a new node.
 
 ### 4. Tell the model when a result is a replay
 
@@ -363,3 +379,10 @@ Instead of only writing duplicate-call tests, run the whole agent test suite und
 ## Takeaway
 
 Retries are part of every distributed system, and agents retry more than most callers. Put the key in the tool layer, derive it from values the runtime owns, make acquisition atomic, fence completions with an owner token, and pass the key to the provider. Let the store, not the model, decide whether an operation has already happened.
+
+## What was run
+
+- **Run**, on SQLite 3.41.2 with synthetic data and an in-process fake provider: `canonical` and `derive_key`; the table definition, the acquire statement and the fenced completion statement; the `call_tool` request path; the two tests shown, which pass; and checks that a `FAILED` row can be acquired again, a live lease cannot, a different `args_hash` cannot, and a stale owner's completion updates no row.
+- **Changed to run it:** `now()` and `interval` became SQLite date functions, and the numbered placeholders became SQLite's. I wrote the store methods, the fake provider and the test helpers, which the post does not show.
+- **Not run:** PostgreSQL, so nothing here shows the statements behave the same there under real concurrent connections (the eight-thread test shares one SQLite connection behind a lock). The reconciler, the `@tool` contract, the business-identity mode, the plan node ids and the retry amplifier are designs and have not been run.
+- **Numbers:** the 30 second lease and the refund amounts are examples, not measurements.
