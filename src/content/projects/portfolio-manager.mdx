@@ -2,7 +2,7 @@
 title: "Portfolio manager: every number is a function of a ledger and a date"
 thesis: "A portfolio is a ledger of transactions, and every number on screen is a function of that ledger and a date, so the design question is how many places define that function and which date rule each one uses."
 description: "A Java Swing and MySQL portfolio tracker read as a ledger design: where value, cost basis and strategy runs are defined, where they disagree, and what a single-source version would look like."
-finding: "Reading the code found six bugs, including a crash on a blank end date and a wrong average price after a partial sell."
+finding: "Reading the code found a dozen bugs, including a wrong average price after a partial sell. A property-tested Java fold, compared with the SQL as the code reads it, reproduces four of them on generated ledgers; MySQL was not run."
 status: prototype
 order: 3
 stack: ["Java 11", "Swing", "JDBC", "MySQL", "Alpha Vantage API"]
@@ -160,6 +160,8 @@ I verified each item below by reading the file named. Nothing here comes from ru
 8. **Whole-history refetch on every non-trading date.** A date after the newest stored day, such as a weekend, passes the `compareTo` test on every request, so each one downloads the full history again. File: `src/models/Model.java`.
 9. **Smaller items.** The Alpha Vantage key is a string literal in `AlphaVantageModel.java` in a public repo and should be treated as exposed. Passwords are stored and compared as given: `login_user` matches `passwordin = password`, there is no hashing code in `src`, and `get_profile_details` returns the password column to the client. The CSV parser reads volume with `Integer.parseInt`, which cannot hold very large volumes, and every controller `catch` is for `SQLException`, so the parser's runtime exceptions reach the Swing thread uncaught.
 10. **Features in the README with no code.** The XML upload and download, the text-mode controller, the three portfolio classes and the Portfolio Builder abstraction are described, and none is in the repository. The only builder in the code is `StockModelImpl.StockModelBuilder`. There are no tests: `find` shows only `db/test_queries.sql`, a script of manual calls.
+11. **A transaction dated today is rejected.** `insert_new_transaction` selects `SYSDATE()` into a variable and signals an error when `sys_Date <= transaction_date`, so a row dated today fails the check, which was meant to refuse only future dates. I read this as a `<=` that should be `<`, and it depends on MySQL truncating `SYSDATE()` when it is assigned to a `DATE` variable, which I could not run. File: `db/table_insertions_stored_procedures.sql`, around line 137.
+12. **Quantities are floating point.** Quantity is `DOUBLE` in the table and in `quantity_stock_till_date`, so a sum of buys is a floating-point sum. In Java doubles, 0.7 + 0.1 is 0.7999999999999999, and a sell of exactly 0.8 would be refused as more than is held, if MySQL adds `DOUBLE` the same way. Random testing never produced an exact fit, so I only have this as a hand-picked case.
 
 The lesson I take from the list is not "write more validation". Items 3, 4 and 5 share a shape: a rule checked at the wrong time, once, for one date, instead of stated as an invariant of the ledger.
 
@@ -181,6 +183,36 @@ The obvious alternative is a "has run" flag on the strategy. I think it is weake
 The obvious alternative is to fix the stored functions in place. That repairs today's bugs and keeps the structure that produced them: rules that only run with a MySQL server, no way to test a rule on its own, and a Java layer that quietly patches SQL gaps. A fold in plain Java over the same table can be tested with a handful of hand-written ledgers. Step one is not a rewrite. I would write the fold as a reference check, run it and the SQL against the rows in `db/test_queries.sql` plus a few ledgers built to hit the cases above, and let the diff show which side is wrong. Cost basis needs a decision first: cash spent, or cost of shares still held. The two are different numbers, and the UI should say which one it shows. Pricing uses one rule, the last close on or before the date. It needs no holiday table, because a closed day is simply a day with no row.
 </Proposal>
 
+### The fold, built as a test oracle
+
+Step one of that proposal is the part I could build without MySQL, so I built it, in Java on a local branch (`ledger-fold`, not pushed): `src/fold/` holds the fold and `test/fold/` the tests. Quantities and prices are `BigDecimal`. A row dated `d` counts in the position for `d`. Average cost is a moving average, so a sale removes cost in proportion to the shares sold. Within a day, buys apply before sells, and the day's sells count as one total, so the order of rows never matters. Building a ledger that sells more than is held, has a negative quantity or a future date throws.
+
+<Status kind="measured" /> The tests are properties over randomly generated ledgers. Each case has its own seed, and a failure prints it so it replays. On seed 20240601, 3,000 ledgers, all of these hold:
+
+- **Never negative.** Holdings are non-negative on every date for every accepted ledger (246,000 ticker-date checks).
+- **Order does not matter.** Shuffling the input rows changes nothing (246,000 checks).
+- **Incremental consistency.** The position on day `d` equals the position on `d-1` plus that day's rows (240,000 checks).
+- **Back-dated sells.** Whether a back-dated sell is accepted equals whether holdings stay non-negative on every later date, checked against a brute-force sum. Of 3,000 cases, 2,642 were accepted and 358 rejected, and 75 of those were rejected only because of a later date.
+- **The float case.** Buy 0.7, buy 0.1, sell 0.8 is accepted exactly.
+
+I never saw a property fail on the fold itself, so there is no failing-then-passing run for it, and I did not mutation-test the fold. What the properties give me is a trustworthy reference: a small function whose rules are stated in one place and checked.
+
+The second half is a differential. I transliterated the rules of the stored procedures into a second Java class, `AsBuiltModel`, and ran both models over the same ledgers. This is the important caveat: `AsBuiltModel` is my reading of the SQL, not the database. MySQL was not run. So each line below is "as the code reads", and I mark how much of it rests on MySQL behaviour I could not test.
+
+| Disagreement | Generated runs (of 3,000) | How sure I am |
+| --- | --- | --- |
+| The sell check ignores later rows | 131 | Pure code reading, plain logic |
+| Average price is wrong after a partial sell | 31 | Plain arithmetic on the function's loop |
+| A row dated today is rejected | 1,150 | Fairly sure; relies on `SYSDATE()` truncation |
+| Average is NULL when the net quantity is zero | 47 | Relies on MySQL returning NULL for a `DOUBLE` divide by zero |
+| Float sum rejects an exact fit | 0 random; hand-picked case only | Fairly sure; assumes MySQL `DOUBLE` adds like IEEE |
+
+Each has a minimal example that replays. For the sell check: buy 7 on 5 January, sell 4 on 7 January, then enter a back-dated sell of 5 on 5 January. The fold rejects the last row. The as-built model accepts it and the position ends at -2 (`java -cp out fold.Differential 20240639 1`). For the average: buy 10 at 100, sell 5 at 200, and the fold says 100 while the function's loop subtracts the sale at its own price and returns 0 (`db/table_functions.sql`, around line 156 to 168).
+
+A candidate I dropped on checking: `DBHandler` reads quantity with `getDouble`, not `getInt`. The `getInt` reads are on `value` and `cost_basis`, as item 2 above says.
+
+What this is not: the fold is not wired into the Swing app or the database, the average comparison uses ledgers with no commission because the as-built average ignores it, and strategies, prices and date handling in Java are not covered. It is a test oracle, which is what step one of the proposal said it would be.
+
 ### A price port with a recorded fixture
 
 <Proposal title="A price source port, with a recorded-fixture adapter" invariant="Valuation and strategy logic depend on an interface that returns closes, never on the network, so the same inputs always give the same outputs." removes="Untestable price-dependent logic and the full-history download on every closed-day request; it also gives splits and delistings a place to be represented." cost="One interface and three small adapters (live API, database cache, recorded file), plus a decision about how to represent corporate actions, which the current schema does not.">
@@ -194,12 +226,15 @@ There is already a seam: `HttpRequestModel` is an interface. It is closed by con
     "Searched src and db for the word source, for use of the strategy type, for commit or rollback, for hashing code, and for test files; the results are described above.",
     "Ran a small Java program under three time zones showing a HashMap lookup keyed on New York midnight hits only when the JVM zone is America/New_York.",
     "Ran the arithmetic of the average-price example (10 bought at 100, 5 sold at 200, giving 0) and of the back-dated sell example (10 - 5 - 10 = -5) in Java.",
-    "Confirmed by reading that run_strategy is called from one place, GUIController.saveStrategyHelper, and that nothing re-runs a strategy."
+    "Confirmed by reading that run_strategy is called from one place, GUIController.saveStrategyHelper, and that nothing re-runs a strategy.",
+    "On the local branch ledger-fold (not pushed; commit b0ea883), compiled with javac and ran java -cp out fold.FoldTests (all five properties pass on seed 20240601, 3,000 ledgers) and java -cp out fold.Differential (the disagreement counts in the table). Replayed seed 20240639 and the hand-picked cases.",
+    "Checked the cited SQL by reading: the SYSDATE comparison in insert_new_transaction and the price-times-quantity loop in stock_avg_till_date."
   ]}
   estimates={[]}
   notRun={[
     "Never ran the application or any SQL: MySQL is not installed on this machine, so NULL propagation in the value procedure, the getInt read, the unbounded forward loop and the frequency 0 loop are conclusions from reading the code and from MySQL and JDBC semantics.",
-    "Did not build the proposed unique key, the fold function, the price port or the fixture adapter; they are designs, and the diagram marked proposed is not built.",
+    "Did not build the proposed unique key, the price port or the fixture adapter; they are designs. The fold exists only as a Java test oracle on a local branch, and is not wired into the app or the database. The diagram marked proposed shows the full design, which is not built.",
+    "The as-built model of the SQL is my transliteration of the code. It was never compared with a running MySQL, so the today-date, NULL-average and floating-point lines depend on MySQL behaviour I could not test.",
     "Did not check that the earlier XML and CSV version had the class hierarchy the README describes; that code is not in the repository."
   ]}
 />
