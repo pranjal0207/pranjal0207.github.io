@@ -1,0 +1,204 @@
+---
+title: "Portfolio manager: every number is a function of a ledger and a date"
+thesis: "A portfolio is a ledger of transactions, and every number on screen is a function of that ledger and a date, so the design question is how many places define that function and which date rule each one uses."
+description: "A Java Swing and MySQL portfolio tracker read as a ledger design: where value, cost basis and strategy runs are defined, where they disagree, and what a single-source version would look like."
+status: prototype
+order: 3
+stack: ["Java 11", "Swing", "JDBC", "MySQL", "Alpha Vantage API"]
+repo: "https://github.com/pranjal0207/portfolio-manager"
+---
+import Figure from '../../components/project/Figure.astro';
+import Proposal from '../../components/project/Proposal.astro';
+import Evidence from '../../components/project/Evidence.astro';
+import Status from '../../components/project/Status.astro';
+
+This is a desktop stock portfolio tracker: you record buys and sells, schedule a dollar-cost-averaging plan, and ask what a portfolio was worth, or what it cost, on any past date. It began as a team coursework project, so the READMEs say "we" and I describe the design neutrally. The interesting part is a plain question. A portfolio is a list of transactions. Value, cost basis, composition and the performance chart are all derived from that list plus a date. How many places compute that derivation, and do they agree on what a date means?
+
+I read the repository as a reviewer. The code and the READMEs describe two different programs, and much of this page is about that gap and what it teaches.
+
+## The design on one page
+
+<Figure src="/diagrams/portfolio-manager-architecture.svg" alt="Component diagram: Swing views, GUIController, Model, DBHandler, MySQL, and an Alpha Vantage client; a text view with no controller is drawn dashed." caption="The checked-in code. One view and one controller are wired. The financial rules sit in MySQL." />
+
+The design README describes an MVC system with two controllers and two views, an XML store, a CSV cache, and a class hierarchy of portfolios. The checked-in code is a later shape: a Swing view, one controller, a thin model, and a MySQL database that owns the rules. The status on this page is "prototype" for that reason. It is a program you can run, but several documented features have no code behind them.
+
+| Decision | Chosen | Rejected | What it costs |
+|---|---|---|---|
+| Where the rules live | Quantity, value, cost basis and strategy runs are MySQL functions and procedures | The Java object model the README describes (portfolio, portfolio element, stock) | The Java model is a pass-through, so no rule can be exercised without a running database |
+| Persistence | MySQL over JDBC, one stored-procedure call per operation | Per-object XML files, as the README describes | Needs a server and setup scripts; the README is out of date |
+| Price cache | A `stock_data` table, filled on a miss by downloading the full daily history | Fetching single days, or cache files on disk | One missing day costs a full-history download and thousands of row inserts; nothing ever expires |
+| Strategy execution | Run eagerly at save time: every scheduled buy is inserted immediately | Evaluating the schedule lazily when a value is requested | Needs a mandatory end date, aborts on future dates, and cannot catch up later |
+| Strategy extension point | A Java enum with one value, `DOLLAR_COST_AVERAGING` | The `Strategy` interface the README lists | The chosen type is never stored; a second strategy means schema, SQL and UI changes |
+| Non-trading days | Strategy buys roll forward in SQL; chart dates roll back in Java; value needs an exact date | One calendar rule used everywhere | Three conventions for one idea |
+| Selling | `insert_new_transaction` checks quantity held on the sale date | Checking the running quantity at every later date | A back-dated sell can drive a later quantity negative |
+| Cost basis | Cumulative cash spent: every buy plus every commission | Average cost of the shares still held | The number never falls when you sell |
+
+The README names three portfolio kinds: inflexible, flexible, and a strategical flexible portfolio that extends the flexible one. The repository has none of those classes. The three kinds collapsed into one table, and the difference between them is gone.
+
+<Figure src="/diagrams/portfolio-manager-model-hierarchy.svg" alt="Entity diagram: portfolio has transactions and strategies; strategies have elements; transactions and elements refer to stock; a dashed box lists what the schema lacks." caption="The data model as checked in. The README's portfolio class hierarchy is replaced by one portfolio row with child rows." />
+
+Every portfolio accepts both BUY and SELL rows through `insert_new_transaction`. Whether a portfolio is "flexible" is no longer a property of the model, so a rule that used to belong to a subclass now belongs to nobody.
+
+## How it works
+
+### The ledger and the three derived numbers
+
+There is one transaction table. Strategies, manual buys and sells all end up in it. Three SQL functions fold that table up to a date. This is the whole quantity rule:
+
+```sql
+-- db/table_functions.sql, quantity_stock_till_date
+IF trans_type = "BUY"
+     THEN SET quant = quant + trans_quant; 
+END IF;
+
+IF trans_type = "SELL"
+    THEN SET quant = quant - trans_quant; 
+END IF;
+```
+
+Value on a date multiplies that quantity by the close on exactly that date, per ticker, and adds the results:
+
+```sql
+-- db/table_retrieval_stored_procedures.sql, get_portfolio_value_on_a_date
+SELECT quantity_stock_till_date(date_in, pid_in, stock_ticker_in) into quant;
+SELECT quantity_stock_price_date(date_in, stock_ticker_in) into value;
+
+SET total_value = total_value + (quant * value);
+```
+
+<Figure src="/diagrams/portfolio-manager-valuation-flow.svg" alt="Flow of valuing a portfolio at a date through the controller, model, a stored procedure and the price table, plus the cache fill path from Alpha Vantage." caption="Value at a date, and how the price table is filled. The chart path adds a Java look-back on top of the SQL." />
+
+In this repository, quantity, value and cost basis each exist once, in SQL. Java does not recompute them. So the Java-versus-SQL drift I set out to look for is not there in the code as shipped. It could only exist against the earlier Java object model, which is not in the repo, so I cannot check it.
+
+The drift that is there lives inside the SQL. Two functions answer "what did I pay": `money_invested_till_date` (used for cost basis) and `stock_avg_till_date` (used for the average price in the composition view). They use different rules.
+
+```sql
+-- db/table_functions.sql, money_invested_till_date
+IF trans_type = "BUY"
+    THEN SET total_value = total_value + (trans_quant * amount) + com; 
+END IF;
+
+IF trans_type = "SELL"
+    THEN SET total_value = total_value + com;
+END IF;
+```
+
+Cost basis is the cash spent on buys plus every commission, and a sell only adds its own commission. The average price folds the same rows differently: a sell subtracts price times quantity from the numerator. For a portfolio that buys 10 shares at 100 and sells 5 at 200, the function computes (10 x 100 - 5 x 200) / (10 - 5) = 0 / 5 = 0. I ran that arithmetic. An average cost of 0 for five shares still held is wrong under the usual average-cost method, which would report 100.
+
+### Prices, and what a date means
+
+Prices are cached by a check on the newest stored date:
+
+```java
+// src/models/Model.java, fetchStockData
+Date maximumDate = handler.getMaxAvailableStockDataDate(tickerName);
+
+if(maximumDate == null || maximumDate.compareTo(transactionDate) < 0) {
+  getAllStockDataFromAPI(tickerName);
+}
+```
+
+If the newest stored day is older than the requested date, the code downloads the whole history (`outputsize=full`) and writes every row through `insert_new_stock_data`. That procedure treats a duplicate key as an update, so refetching is safe, only wasteful. The design README describes this as caching, with a refresh only when needed, and describes CSV files; in the checked-in code the cache is the `stock_data` table and CSV is only the wire format. The cache never expires, and an old row is only rewritten if a newer date happens to be requested. It has no notion of a split or a delisting. The `stock` table has a `status` column, but the Java stock model hard-codes `"Active"`.
+
+Value on a date needs a close on exactly that date. When there is none, the SQL multiplies by NULL, and the sum becomes NULL. The Java read is `getInt`, so a NULL arrives as 0. For charts, Java then treats 0 as "no data":
+
+```java
+// src/models/Model.java, getPricesForDates
+double price = getPortfolioValueByDate(user.getUserId(), portfolioName, date);
+if (price == 0 && lookBack) {
+  date = getPreviousWorkingDateFromPortfolioData(portfolioName, date);
+  price = getPortfolioValueByDate(user.getUserId(), portfolioName, date);
+}
+```
+
+and it steps back one day at a time, at most ten times. The single-date "get value" button has no look-back, so asking for a Saturday returns 0. The chart path papers over the same gap. A third rule appears in `DateRangeCalculatorUtil`, which moves weekend chart dates to the previous Friday before any of this runs. So one idea, "what does a date mean when the market is closed", has three answers.
+
+### Running a strategy
+
+The `Strategy` in the code is an enum, not an interface:
+
+```java
+// src/models/Strategy.java
+public enum Strategy {
+  DOLLAR_COST_AVERAGING("Dollar Cost Averaging");
+```
+
+The controller uses it to fill a dropdown with `EnumSet.allOf(Strategy.class)`. The `strategyType` argument of `saveStrategyHelper` is accepted and never read, and the `strategy` table has no type column, only the user's name for it. The algorithm is the SQL procedure `run_strategy_date`. Adding a second strategy would need a type column, a branch in SQL (or moving the planner into Java), and new fields in the form. The enum looks like an extension point without being one.
+
+<Figure src="/diagrams/portfolio-manager-strategy-run.svg" alt="Sequence of a strategy run from the controller through the model into run_strategy, run_strategy_date and insert_new_transaction, with notes on the unbounded forward walk and autocommit." caption="Saving a strategy runs it once, to completion, inside the database." />
+
+`saveStrategyHelper` inserts the strategy, inserts its elements, then calls `run_strategy` once. The procedure walks start, start plus frequency, and so on up to the end date. For each stock on each date it does this:
+
+```sql
+-- db/helper_stored_procedures_and_functions.sql, run_strategy_date
+SET ind_amount = (weight / 100) * amount - comm;
+
+helperLoop : LOOP
+	SELECT count(*) INTO count_t
+	FROM stock_data
+	WHERE stock_ticker = stock and date = temp_d;
+```
+
+If there is a price row it inserts a BUY through `insert_new_transaction`. If there is none it adds a day and looks again. This is the forward roll: a weekend buy executes on Monday, which is a reasonable rule. The commission is taken out of the slice before computing shares and then stored on the row, so the cash spent on each stock adds up to its weight times the amount.
+
+The design README says a transaction records whether a strategy or the user created it, through a `source` field. In the code there is no such field: the word `source` appears nowhere in `src` or `db`, and the `transaction` table has no `strategy_id`. A strategy-made buy cannot be told apart from a manual one.
+
+That absence decides the idempotency answer. Running a strategy twice inserts every buy twice, because nothing in the row says it came from this strategy on this date. The GUI exposes no second run, so the gap is latent rather than live: it is the first thing that breaks when someone adds a catch-up button or a retry after a failed run. A failed run is already a case. Each insert commits on its own, the strategy row stays behind, and a retry with the same name is rejected as a duplicate while the partial rows remain.
+
+## Where it breaks
+
+I verified each item below by reading the file named. Nothing here comes from running the program against MySQL; the one thing I ran is marked.
+
+1. **A blank end date crashes the "never ending" strategy.** The setup README says to leave the end date blank for a never-ending strategy. The view returns an empty string, and the controller turns that into null. `DBHandler.addStrategy` then calls `endDate.getTime()` on it, which throws a `NullPointerException` that the controller's `catch (SQLException e)` does not catch. The table also declares `end_date DATE NOT NULL`, so the documented feature has no working path. Files: `src/controller/GUIController.java`, `src/utils/DBHandler.java`, `db/project_dbms_ddl.sql`.
+2. **Portfolio value and cost basis are read as integers.** `DBHandler` declares `double valueOnADate` and fills it with `resultSet.getInt("value")` and `getInt("cost_basis")`. The type is int whatever the column holds, so the cents are lost on the way in. File: `src/utils/DBHandler.java`.
+3. **The forward roll has no upper bound.** In `run_strategy_date`, when no price row exists, the loop adds a day and tries again. A ticker with no data on or after the date (a future date, a delisted stock, a failed download) never terminates. Separately, `frequency` is declared `CHECK (frequency >= 0)`, and the message for a bad frequency only fires inside the handler for a failed constraint, so a frequency of 0 passes and `run_strategy` stays on the same date, inserting a buy on every pass. I read this; I did not run it. Files: `db/helper_stored_procedures_and_functions.sql`, `db/project_dbms_ddl.sql`.
+4. **A failed run reports success.** In `saveStrategyHelper`, the `catch` around `model.runStrategy` shows the error dialog, clears the spinner and falls through to `return true`, so the success popup opens after the error one. File: `src/controller/GUIController.java`.
+5. **The sell check looks at one date only.** `insert_new_transaction` rejects a sell if the quantity held on the sale date is smaller than the sale. It never looks at later sells. With a buy of 10, a sell of 10 on a later day, and then a back-dated sell of 5 in between, the check passes (5 is at most 10) and the running quantity after the later sell is 10 - 5 - 10 = -5. File: `db/table_insertions_stored_procedures.sql`.
+6. **Average price is wrong after a partial sell** (the 0-for-5-shares case above), and is NULL when the net quantity is zero, since the function divides by it. File: `db/table_functions.sql`.
+7. **Single-stock chart lookups depend on the machine's time zone.** Chart dates are built at midnight New York time. Stored prices come back as `java.sql.Date` values at midnight in the JVM's zone, and are looked up in a `HashMap` keyed on millisecond equality. I ran a small program that mirrors this: the lookup hits when the zone is America/New_York and misses for Asia/Kolkata and UTC. It reproduces the key mechanism, not the app. Files: `src/utils/DateRangeCalculatorUtil.java`, `src/utils/DBHandler.java`, `src/models/Model.java`.
+8. **Whole-history refetch on every non-trading date.** A date after the newest stored day, such as a weekend, passes the `compareTo` test on every request, so each one downloads the full history again. File: `src/models/Model.java`.
+9. **Smaller items.** The Alpha Vantage key is a string literal in `AlphaVantageModel.java` in a public repo and should be treated as exposed. Passwords are stored and compared as given: `login_user` matches `passwordin = password`, there is no hashing code in `src`, and `get_profile_details` returns the password column to the client. The CSV parser reads volume with `Integer.parseInt`, which cannot hold very large volumes, and every controller `catch` is for `SQLException`, so the parser's runtime exceptions reach the Swing thread uncaught.
+10. **Features in the README with no code.** The XML upload and download, the text-mode controller, the three portfolio classes and the Portfolio Builder abstraction are described, and none is in the repository. The only builder in the code is `StockModelImpl.StockModelBuilder`. There are no tests: `find` shows only `db/test_queries.sql`, a script of manual calls.
+
+The lesson I take from the list is not "write more validation". Items 3, 4 and 5 share a shape: a rule checked at the wrong time, once, for one date, instead of stated as an invariant of the ledger.
+
+## What I would build next
+
+The smallest correct changes come first, because they fix real faults for almost nothing: read value and cost basis with `getDouble`, bound the forward loop at today's date, reject frequency 0 in the view and in `insert_new_strategy`, treat a blank end date as "end today", and return false from the failed-run branch. The proposals below are what I would do once those are in. None of them is built.
+
+### Strategies as plans with an identity
+
+<Proposal title="Strategies emit planned transactions with a deterministic identity" invariant="At most one transaction exists for a given strategy, ticker and scheduled date, so running a strategy any number of times converges to the same ledger." removes="Duplicate buys on a second run or a retry, the partial-run dead end where a retry is blocked by the leftover strategy row, and the impossibility of a catch-up run for open-ended strategies." cost="A schema migration (a nullable strategy id and a scheduled date on the transaction, with a unique key over strategy id, ticker and scheduled date), an executed-date column separate from the scheduled date, and moving the schedule logic out of SQL if it is to be tested.">
+The obvious alternative is a "has run" flag on the strategy. I think it is weaker, because a flag cannot describe a half-finished run and cannot express "run again from where it stopped". A key derived from the strategy, the stock and the scheduled date can. Step one is just the unique key plus a duplicate-key handler in `run_strategy_date`: that alone makes the existing procedure safe to call twice, with no Java change. The larger step is to make the schedule a pure function from price history, start, end, frequency and weights to a list of planned rows. That function needs no database and no clock, and a second strategy is a second function, which is what the enum pretends to offer today. Scheduled date and executed date stay separate, so a Saturday plan that executes on Monday is still the same plan row.
+</Proposal>
+
+### One ledger, one fold, one date rule
+
+<Figure src="/diagrams/portfolio-manager-ledger-proposed.svg" kind="proposed" alt="Proposed design: manual entries and a pure strategy planner append to one ledger; one fold function with a price port produces position, cost basis and value." caption="One fold over one ledger, with prices behind a port, replaces three SQL rules and two look-back copies." />
+
+<Proposal title="A single fold function over the ledger, with prices behind a port" invariant="Position, cost basis, average cost and value for a date are all computed by one function from the same rows and the same on-or-before price rule, and the running quantity is never negative at any date." removes="The disagreement between the cost-basis and average-price rules, the NULL-turned-zero value on closed days, the duplicate Java look-back methods, and the one-date sell check." cost="Loading a portfolio's rows into the application for each query, which I expect to be cheap for a personal ledger but have not measured, and a deliberate period of two implementations while the new one is checked against the old.">
+The obvious alternative is to fix the stored functions in place. That repairs today's bugs and keeps the structure that produced them: rules that only run with a MySQL server, no way to test a rule on its own, and a Java layer that quietly patches SQL gaps. A fold in plain Java over the same table can be tested with a handful of hand-written ledgers. Step one is not a rewrite. I would write the fold as a reference check, run it and the SQL against the rows in `db/test_queries.sql` plus a few ledgers built to hit the cases above, and let the diff show which side is wrong. Cost basis needs a decision first: cash spent, or cost of shares still held. The two are different numbers, and the UI should say which one it shows. Pricing uses one rule, the last close on or before the date. It needs no holiday table, because a closed day is simply a day with no row.
+</Proposal>
+
+### A price port with a recorded fixture
+
+<Proposal title="A price source port, with a recorded-fixture adapter" invariant="Valuation and strategy logic depend on an interface that returns closes, never on the network, so the same inputs always give the same outputs." removes="Untestable price-dependent logic and the full-history download on every closed-day request; it also gives splits and delistings a place to be represented." cost="One interface and three small adapters (live API, database cache, recorded file), plus a decision about how to represent corporate actions, which the current schema does not.">
+There is already a seam: `HttpRequestModel` is an interface. It is closed by construction, because `AlphaVantageModel` creates `new HttpRequestModelImpl()` in its own constructor and `Model` creates `new AlphaVantageModel()` inline, so nothing can be swapped in. The obvious alternative, faking the HTTP class, would cover the parser but not the cache rule or the date rule, which are the parts that break. A port at the level of "close for ticker on date" and "history for ticker" covers them. The fixture adapter reads a CSV recorded once from the real API, so a test of a strategy across a holiday is a file and an assertion. The same port is where a split or a delisting would enter, since the stored daily rows carry neither. I would decide how splits are represented before writing the adapter, because that choice changes what a stored quantity means.
+</Proposal>
+
+<Evidence
+  verified={[
+    "Read DESIGN-README.txt, README.txt, SETUP-README.txt, every Java file under src, and every SQL file under db.",
+    "Counted from the files: 48 Java files, 10 tables, 29 stored procedures, 4 functions, 2 triggers; the repo has one commit and the IDE settings name Java language level 11.",
+    "Searched src and db for the word source, for use of the strategy type, for commit or rollback, for hashing code, and for test files; the results are described above.",
+    "Ran a small Java program under three time zones showing a HashMap lookup keyed on New York midnight hits only when the JVM zone is America/New_York.",
+    "Ran the arithmetic of the average-price example (10 bought at 100, 5 sold at 200, giving 0) and of the back-dated sell example (10 - 5 - 10 = -5) in Java.",
+    "Confirmed by reading that run_strategy is called from one place, GUIController.saveStrategyHelper, and that nothing re-runs a strategy."
+  ]}
+  estimates={[]}
+  notRun={[
+    "Never ran the application or any SQL: MySQL is not installed on this machine, so NULL propagation in the value procedure, the getInt read, the unbounded forward loop and the frequency 0 loop are conclusions from reading the code and from MySQL and JDBC semantics.",
+    "Did not build the proposed unique key, the fold function, the price port or the fixture adapter; they are designs, and the diagram marked proposed is not built.",
+    "Did not check that the earlier XML and CSV version had the class hierarchy the README describes; that code is not in the repository."
+  ]}
+/>

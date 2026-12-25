@@ -115,4 +115,125 @@
     color: var(--theme-text);
   }
 
+  /* Project case studies */
+  .proj-stack {
+    @apply text-xs opacity-80;
+  }
+
+  .proj-thesis {
+    @apply italic;
+  }
+
+  .status {
+    @apply inline-block border border-accent px-1.5 text-xs font-semibold;
+  }
+
+  .status-built,
+  .status-measured {
+    @apply bg-accent text-bgColor;
+  }
+
+  .status-prototype {
+    @apply text-accent;
+  }
+
+  .status-proposed {
+    @apply border-dashed text-textColor;
+  }
+
+  .project h2 {
+    @apply text-base font-bold mt-8 mb-2 text-accent;
+  }
+
+  .project h3 {
+    @apply font-bold mt-6 mb-1;
+  }
+
+  .project p,
+  .project li {
+    @apply leading-relaxed;
+  }
+
+  .project ul {
+    @apply list-disc pl-5 space-y-1;
+  }
+
+  .project table {
+    @apply w-full border-collapse text-xs sm:text-sm my-4 block overflow-x-auto;
+  }
+
+  .project th,
+  .project td {
+    @apply border border-accent-2 px-2 py-1 text-left align-top;
+  }
+
+  .project th {
+    @apply bg-bgColor;
+  }
+
+  .project pre {
+    @apply overflow-x-auto p-3 text-xs bg-bgColor;
+  }
+
+  .project :not(pre) > code {
+    @apply bg-bgColor px-1;
+  }
+
+  .figure {
+    @apply my-6;
+  }
+
+  .figure img {
+    @apply w-full rounded-lg;
+  }
+
+  .figure figcaption {
+    @apply mt-2 text-xs opacity-80;
+  }
+
+  .figure-proposed img {
+    @apply border-2 border-dashed border-accent;
+  }
+
+  .proposal {
+    @apply my-6 border-2 border-dashed border-accent p-4;
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 10px,
+      color-mix(in srgb, var(--theme-accent) 6%, transparent) 10px 20px
+    );
+  }
+
+  .proposal-label {
+    @apply inline-block bg-accent px-1.5 text-xs font-bold tracking-wide text-bgColor;
+  }
+
+  .proposal-title {
+    @apply mt-2 font-bold;
+  }
+
+  .proposal-body {
+    @apply mt-2 space-y-2;
+  }
+
+  .proposal-why {
+    @apply mt-3 border-t border-dashed border-accent-2 pt-3 text-xs;
+  }
+
+  .proposal-why dt {
+    @apply mt-2 font-bold;
+  }
+
+  .evidence {
+    @apply my-8 border border-accent-2 p-4 text-xs;
+  }
+
+  .evidence-title {
+    @apply mt-0 text-sm font-bold;
+  }
+
+  .evidence-k {
+    @apply mt-3 font-bold text-accent;
+  }
+
 }

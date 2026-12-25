@@ -1,0 +1,15 @@
+---
+// A diagram. A proposed design gets a visible "not built" prefix in the caption.
+interface Props {
+  src: string;
+  alt: string;
+  caption: string;
+  kind?: 'built' | 'proposed';
+}
+const { src, alt, caption, kind = 'built' } = Astro.props;
+if (!src.startsWith('/diagrams/')) throw new Error(`Figure: src must live in /diagrams/, got "${src}"`);
+---
+<figure class={kind === 'proposed' ? 'figure figure-proposed' : 'figure'}>
+  <img src={src} alt={alt} loading="lazy" />
+  <figcaption>{kind === 'proposed' ? 'Proposed design, not built. ' : ''}{caption}</figcaption>
+</figure>

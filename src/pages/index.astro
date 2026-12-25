@@ -3,6 +3,10 @@ import BaseLayout from '../layouts/Base.astro';
 import SocialMediaLinks from "@/components/SocialMediaLinks";
 import { WORK_EXPERIENCE, TECHNICAL_SKILLS } from 'src/consts';
 import { getFormattedDate } from 'src/utils/date';
+import { getCollection } from 'astro:content';
+
+const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
+const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()).slice(0, 3);
 
 ---
 
@@ -27,6 +31,37 @@ import { getFormattedDate } from 'src/utils/date';
 			<SocialMediaLinks/>
 		</div>
 	</section>
+
+	{projects.length > 0 && (
+	<section class="mt-16">
+		<h2 class="title">Selected projects</h2>
+		<p class="mb-4">Each one is written up as a design review: the decision, the alternatives, what it costs, where it breaks.</p>
+		<ul class="space-y-4">
+			{projects.map((p) => (
+				<li>
+					<a href={`/projects/${p.slug}`}><u class="font-bold">{p.data.title}</u></a>
+					<p class="proj-thesis">{p.data.thesis}</p>
+				</li>
+			))}
+		</ul>
+		<p class="mt-4"><a href="/projects"><u>All projects →</u></a></p>
+	</section>
+	)}
+
+	{posts.length > 0 && (
+	<section class="mt-16">
+		<h2 class="title">Recent writing</h2>
+		<ul class="space-y-3">
+			{posts.map((post) => (
+				<li>
+					<a href={`/blog/${post.slug}`}><u class="font-bold">{post.data.title}</u></a>
+					<p>{post.data.description}</p>
+				</li>
+			))}
+		</ul>
+		<p class="mt-4"><a href="/blog"><u>All posts →</u></a></p>
+	</section>
+	)}
 
 	<section class="mt-16">
 		<h2 class="title">Work Experience</h2>

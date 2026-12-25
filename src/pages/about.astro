@@ -4,16 +4,24 @@ import Layout from '../layouts/Base.astro';
 
 <Layout
 	title="About"
-	description="Lorem ipsum dolor sit amet"
+	description="Software engineer building backend systems and AI agents; how I think about design, and what I am working on."
 	image="/demo.png"
 >
-	<h1 class="title">About me!</h1>
+	<h1 class="title">About me</h1>
 	<p class="mb-4 sm:mb-8">
-		Back in my school days, as most of my friends were busy figuring out PlayStation controls, I found myself more fascinated by puzzles and patterns which led me into the captivating world of coding. Starting off with simple scripts to automate mundane tasks, I quickly found myself diving deeper into the realms of software development and cloud technologies. Today, I'm a Full Stack Software Engineer with a knack for creating scalable, production-grade software solutions, currently sharpening my skills at Northeastern University in Boston.
+		Back in my school days, as most of my friends were busy figuring out PlayStation controls, I found myself more fascinated by puzzles and patterns which led me into the captivating world of coding. Starting off with simple scripts to automate mundane tasks, I quickly found myself diving deeper into the realms of software development and cloud technologies. Today, I'm a Full Stack Software Engineer with a knack for creating scalable, production-grade software solutions.
 	</p>
 
 	<p class="mb-4 sm:mb-8">
-		These days, I'm engrossed in optimizing how data interacts in the cloud and enhancing user engagement with AI-driven insights at my internships, ranging from an innovative startup to major corporations like Cummins Inc. I thrive at the intersection of efficiency and innovation, constantly pushing the boundaries of what AI and machine learning can achieve in real-world applications.
+		I did my MS in Computer Science at Northeastern University in Boston, with internships from a startup to Cummins Inc. along the way, and I now work as a software engineer on backend systems and AI agents. I like the unglamorous part of that work: the points where a system decides something, and what happens when it decides wrong.
+	</p>
+
+	<h2 class="sub-title">How I think about design</h2>
+	<p class="mb-4 sm:mb-8">
+		The questions I keep coming back to are small and concrete. Who orders concurrent edits? Where is a verdict computed, and can the thing being judged reach it? If a tool call times out, is it safe to retry? What does a system do when its own dependency is down? Most failures I have seen are not in the code that runs on the happy path; they are in the answer to one of those questions that nobody wrote down.
+	</p>
+	<p class="mb-4 sm:mb-8">
+		So when I write about my projects I try to show the decision, the alternatives I rejected, what each choice costs, and where it breaks, including the bugs in my own code. Anything I have not built is labelled as a proposal. The <a href="/projects" class="text-accent"><u>project case studies</u></a> and the <a href="/blog" class="text-accent"><u>blog</u></a> are the best place to judge how I work.
 	</p>
 
 	<p class="mb-4 sm:mb-8">
@@ -25,7 +33,7 @@ import Layout from '../layouts/Base.astro';
 	</p>
 
 	<p class="mb-4 sm:mb-8">
-		Curious about my creations? Dive into my <a href="/projects" class="text-accent"><u>projects</u></a> where creativity meets code.
+		Want the details? Start with the <a href="/projects" class="text-accent"><u>projects</u></a>: each one is written up as a design review.
 	</p>
 	
 	<p class="mb-4 sm:mb-8">

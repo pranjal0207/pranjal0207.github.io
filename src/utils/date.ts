@@ -3,6 +3,7 @@ const dateOptions = {
   options: {
     month: "short",
     year: "numeric",
+    timeZone: "UTC", // date-only strings parse as UTC; without this a local build shifts them back a month
   }
 };
 

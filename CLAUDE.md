@@ -11,7 +11,8 @@ Keep changes simple and static. There is no backend, database, authentication la
 - `src/pages/` defines routes; `index.astro` is `/`.
 - `src/layouts/Base.astro` supplies the shared page shell.
 - `src/components/` contains shared UI, metadata, navigation, and theme behavior.
-- `src/consts.ts` is the source for metadata, navigation, social links, experience, skills, education, achievements, and projects.
+- `src/consts.ts` is the source for metadata, navigation, social links, experience, skills, and the short `ALSO_BUILT` project list.
+- `src/content/projects/*.mdx` holds the project case studies (a content collection, like `src/content/blog`). Diagrams live in `public/diagrams/`. Reusable parts are in `src/components/project/`.
 - `src/styles/global.css` defines theme variables and shared Tailwind classes.
 - `src/utils/date.ts` formats dates with the `en-GB` locale.
 - `public/` contains assets served from the site root.
@@ -43,7 +44,7 @@ src/consts.ts -> page or component -> Base.astro -> static HTML
                                   `-> BaseHead.astro -> metadata + global CSS
 ```
 
-The header and footer both consume `NAV_LINKS`. The home page summarizes work and skills; `/work` and `/projects` render their full arrays. Browser JavaScript is limited to theme persistence in `ThemeToggle.astro` and mobile-menu state in `Header.astro`.
+The header and footer both consume `NAV_LINKS`. The home page summarizes work and skills; `/work` renders its full array; `/projects` lists the case-study collection plus `ALSO_BUILT`. Browser JavaScript is limited to theme persistence in `ThemeToggle.astro` and mobile-menu state in `Header.astro`.
 
 ## Editing conventions
 
@@ -59,7 +60,8 @@ The header and footer both consume `NAV_LINKS`. The home page summarizes work an
 
 ## Content constraints
 
-- `WORK_EXPERIENCE` and `PROJECTS` IDs become page anchors; keep them unique and stable.
+- `WORK_EXPERIENCE` IDs become page anchors; keep them unique and stable. Project case studies are addressed by their file slug under `/projects/`.
+- A design idea that is not built must use the `<Proposal>` component (and `<Figure kind="proposed">` for its diagram), so it is labelled in the page. Do not present a proposal as an achievement. Every case study ends with `<Evidence>`; list only what was actually checked.
 - Current work entries use `end: null` and `isPresent: true`; other dates are formatted in UTC by `getFormattedDate` so date-only strings do not shift months across local time zones.
 - Work links use `companyLink`. Keep types, data entries, and consumers aligned.
 - Header and footer treat a navigation item titled exactly `Resume` as an external resume link; update both components if that convention changes.
@@ -68,7 +70,7 @@ The header and footer both consume `NAV_LINKS`. The home page summarizes work an
 
 ## Common change paths
 
-- Profile details, navigation, work, skills, education, achievements, or projects: `src/consts.ts`.
+- Profile details, navigation, work, skills, or the short project list: `src/consts.ts`. Case studies: `src/content/projects/`.
 - Home introduction or About copy: the matching file in `src/pages/`.
 - Shared framing or SEO: `src/layouts/Base.astro` and `src/components/BaseHead.astro`.
 - Theme colors and global layout: `src/styles/global.css` and `tailwind.config.mjs`.

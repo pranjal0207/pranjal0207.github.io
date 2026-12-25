@@ -1,0 +1,201 @@
+---
+title: "Collaborative editor: who orders the edits"
+thesis: "In a collaborative editor the hard question is not transport but who decides the order of concurrent edits; this prototype had no answer, and the page works out what the answer costs."
+description: "A Go and gRPC document platform with a websocket fan-out, read as a design review: a lost-update race, a version counter that turns silent overwrites into conflicts, and a proposed ownership lease with fencing token and sequenced operations."
+status: prototype
+order: 2
+stack: ["Go", "gRPC", "Protocol Buffers", "gorilla/websocket", "gorilla/mux", "AWS DynamoDB"]
+repo: "https://github.com/pranjal0207/collaborative-doc-platform"
+---
+import Figure from '../../components/project/Figure.astro';
+import Proposal from '../../components/project/Proposal.astro';
+import Evidence from '../../components/project/Evidence.astro';
+import Status from '../../components/project/Status.astro';
+
+This is a small Go platform for editing one document from several browsers: an HTTP gateway, user, document and collaboration services behind gRPC contracts, DynamoDB underneath, and websockets to push edits to the other people in a document. The repo has 15 commits, all from July 2024.
+
+It is interesting as a design review because the transport works the way a textbook says it should, and the part that matters, deciding the order of two concurrent edits, is missing. Reading it carefully showed three separate bugs that all trace back to that one gap, and fixing the gap properly leads to some real distributed-systems design.
+
+## The design on one page
+
+<Figure src="/diagrams/collab-architecture.svg" alt="Architecture of the public repo: client, gateway, three gRPC services, two DynamoDB tables, and an unserved websocket handler" caption="The public repo as I read it. Dashed red marks what is broken or unreachable." />
+
+The decisions below are read from the code of the public repo. Some are good, some are accidents, and I have tried not to dress up the second kind.
+
+| Decision | Chosen | Rejected | What it costs |
+| --- | --- | --- | --- |
+| Service split | Separate user, document and collaboration processes, one gateway in front | One binary | Four processes for a prototype. Both document-service and collaboration-service write the same `docs` table through their own struct definitions, so the schema is duplicated by hand. |
+| Contracts | Proto-first gRPC between gateway and services, three `.proto` files in `proto/` | Ad hoc JSON between services | Regenerating stubs per service. The one field that matters, `changes`, is an opaque string commented "JSON or other format representing changes". |
+| Live document state | In-memory map of documents with a per-document mutex, loaded lazily from DynamoDB on first touch | Reading the database on every call | Correct only for one process. A second instance would hold a different copy. Entries are never evicted. |
+| Conflict policy | Replace the whole document with whatever arrived last | Operations, versions, merge | Lost edits, with no error. This is the central flaw. |
+| Persistence | Update memory, then write to DynamoDB in a goroutine | Write through, then acknowledge | The client is told success before anything is durable, and writes can land out of order. |
+| Fan-out | Push the new text to every other user's websocket while holding the document lock | Polling, or a queue per connection | One slow socket stalls every edit to that document. |
+| Gateway to services | A fresh gRPC client per request, closed when the handler returns | A shared connection | Connection setup on every call. I did not measure it. |
+| Identity | bcrypt password hashes and a 24 hour HS256 token issued at login | Verifying the token at the gateway | The token is issued and never checked anywhere. The caller's `user_id` comes from the request body. |
+
+What the code does right is real and worth keeping: the service boundaries follow the data, the contracts are defined before the handlers, and the cached-document-with-a-mutex shape is the correct starting point for a single-writer design. The proposals below build on that shape instead of replacing it.
+
+## How it works
+
+A user joins a document, gets a session id, opens a websocket, and then posts edits that the service forwards to everyone else. In the code, the edit path is the whole story.
+
+<Figure src="/diagrams/collab-sync-race.svg" alt="Sequence diagram: Alice and Bob both send SyncChanges from the same base; the second replaces the first; the pushes cross" caption="The sync path as built. Two users edit the same base. Each receives the other's whole document and neither call fails." />
+
+This is the core of `SyncChanges` in `collaboration-service/handler/handler.go`, lines 63 to 75:
+
+```go
+doc.Mutex.Lock()
+defer doc.Mutex.Unlock()
+
+doc.Content = req.Changes
+go s.DocumentStore.UpdateDocument(req.DocumentId, req.Changes)
+
+for _, user := range doc.Users {
+	if user.UserID != req.UserId {
+		if err := user.Connection.WriteMessage(websocket.TextMessage, []byte(req.Changes)); err != nil {
+			log.Printf("Failed to send message to user %s: %v", user.UserID, err)
+		}
+	}
+}
+```
+
+The mutex protects the memory from a data race, which is a different thing from protecting the document from a lost update. Each call is atomic and the sequence of calls is still arbitrary. Before that block, the handler only checks that `changes` parses as a JSON object; it then stores the raw string as the document. So the "change" is in fact the full new document, and the second writer erases the first.
+
+The document service keeps a `versions` list. In `document-service/model/model.go` a version is the timestamp string of an update, appended on each write. No content snapshot is stored anywhere, so a "version" is a label that cannot be restored.
+
+<Figure src="/diagrams/collab-wiring.svg" alt="Gateway routes mapped to handlers; join, sync and leave routes point at the document create, get and delete handlers" caption="Gateway wiring in the public repo. The three collaboration routes hit document handlers, and the real collaboration handlers are never registered." />
+
+The gateway wiring is where the collaboration feature was lost. `api-gateway/main.go`, lines 25 to 27:
+
+```go
+r.HandleFunc("/document/join/{document_id}", handler.CreateDocumentHandler).Methods("POST")
+r.HandleFunc("/document/sync/{document_id}", handler.GetDocumentHandler).Methods("POST")
+r.HandleFunc("/document/leave/{document_id}", handler.DeleteDocumentHandler).Methods("POST")
+```
+
+Joining a document creates a new one, syncing reads one, and leaving deletes it. The handlers meant for those routes, `JoinDocumentHandler`, `SyncChangesHandler` and `LeaveDocumentHandler`, exist in `api-gateway/handler/CollaborationServiceHandler.go` and are referenced nowhere.
+
+## Where it breaks
+
+These are bugs in the public repo, from reading it. I note where I ran something.
+
+1. **Last write wins.** `collaboration-service/handler/handler.go` line 66 assigns `doc.Content = req.Changes`. Concurrent edits are not merged, not rejected, and not reported.
+2. **Persistence can reorder and fail silently.** Line 67 is `go s.DocumentStore.UpdateDocument(...)`. Two edits start two goroutines, nothing orders them, and the error is dropped. The client has been told `Success: true` and the peers have already been sent the text.
+3. **Wrong routes.** `api-gateway/main.go` lines 25 to 27, quoted above.
+4. **Wrong port.** All three collaboration handlers in `api-gateway/handler/CollaborationServiceHandler.go` dial `localhost:50052`. That is document-service. `collaboration-service/main.go` listens on `:50053`. Even with the routes fixed, the calls would reach the wrong process. I found this by comparing the two files.
+5. **The websocket is registered inside an RPC.** `JoinDocument` calls `http.HandleFunc("/ws", ...)` at line 31. A second join registers the same pattern again. I wrote a six-line Go program that registers `/ws` twice on the default mux with Go 1.22.5, and the second call panics with a pattern conflict. In a gRPC handler that panic would take the process down.
+6. **The websocket is never served.** `collaboration-service/main.go` starts a gRPC server and nothing else. A search for `ListenAndServe` across the repo finds one hit, in the gateway on `:8080`. So the `/ws` handler cannot be reached at all.
+7. **The socket is not tied to the session.** If the endpoint were served, its closure would capture `req.UserId` from whoever called `JoinDocument` first. The session id from line 29 is returned to the client and stored nowhere. `session_id` exists in the sync and leave requests, and no handler reads it.
+8. **One connection per user, and cleanup can remove the wrong one.** `doc.Users` is keyed by user id. A second connection for the same user replaces the first in the map. When the first connection's read loop ends, its deferred cleanup deletes the entry by user id, which removes the newer connection. This is from reading `handleUserConnection`, not from running it.
+9. **The cache has sharp edges.** `DocumentStore.GetDocument` in `collaboration-service/model/model.go` holds the store-wide mutex across a DynamoDB read, so one cold document delays all documents. A missing item produces no error. The `Document` struct there has no `dynamodbav` tags, so `document_id` does not map onto `DocumentID`. I checked those last two with a copy of the struct and the SDK version pinned in that module: unmarshalling a map with `document_id` and `content` filled in `Content` and left `DocumentID` empty, and unmarshalling a nil map returned no error. That tested the unmarshalling in isolation, not the service.
+10. **Trust is absent.** The signing key is a string literal in `user-service/handler/handler.go`. Nothing in the gateway or the other services parses a token. The websocket upgrader accepts any origin (`collaboration-service/utils/util.go`).
+11. **A GET handler reads a body.** `GetDocumentHandler` decodes the request body even on a GET. By reading, an empty body returns an end-of-file error and a 400. I did not run it.
+
+There is also one suspicion I could not check without AWS. `UpdateDocument` uses the older `AttributeUpdates` form with action `ADD` and a list value. My understanding is that `ADD` accepts numbers and sets, not lists. If that is right, every update after creation fails, and the dropped goroutine error in item 2 would hide it. I have not run it, so treat it as a question for the first real test.
+
+The lesson across these is the same. Every one of them lets a failure pass without any signal, and nothing in the system has a notion of "this edit was made against a state that no longer exists".
+
+## What I built
+
+I fixed the first layer on a local branch. It is not pushed and not merged: the public repo still has the original behaviour described above. Four commits sit on top of `d56d282`.
+
+<Status kind="built" /> **Routing and the socket.** The gateway's join, sync and leave routes now go to the collaboration handlers, and those dial `:50053`. `/ws` is registered once at startup through a `ServeWS` method that reads `document_id` and `user_id` from the query string, and the collaboration service now also serves HTTP on `:8081`.
+
+<Status kind="built" /> **A version counter.** A small package, `collaboration-service/ordering`, holds a version and the content. A writer sends the version it based its edit on. If that is not the current version, nothing changes and the writer gets a conflict:
+
+```go
+func (d *Doc) Apply(base uint64, content string) (uint64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if base != d.version {
+		return d.version, &ConflictError{Base: base, Current: d.version}
+	}
+	d.version++
+	d.content = content
+	return d.version, nil
+}
+```
+
+The proto gained `base_version` on the sync request and `version` on the join and sync responses. `SyncChanges` maps a conflict to gRPC `Aborted`, and the gateway maps that to HTTP 409.
+
+<Status kind="measured" /> **Tests.** The branch has four tests in `ordering/ordering_test.go`. One models the old behaviour and shows the first edit disappearing. One shows the stale writer getting a conflict while the first edit survives, then succeeding on retry from the current version. One runs 64 goroutines for 50 rounds each and checks that every version number was won exactly once, with no gaps. One confirms that registering the same pattern twice on a `ServeMux` panics. All four pass with the race detector on.
+
+What this does not do matters as much. It detects a lost update and does not merge it, so two people typing at once now see errors instead of silent loss. The version lives in memory and resets when the service restarts. The persist goroutine can still land out of order. A client that sends base version 0 against a document at version 5 gets a conflict, which is intended. I did not run the service, the gateway, the gRPC calls or the websocket path, because they need AWS.
+
+## What I would build next
+
+<Proposal
+  title="Make the version durable, and commit before you broadcast"
+  invariant="No edit is ever applied on top of a state its author did not see, and the version the clients see is the version in the store."
+  removes="The in-memory version resetting on restart, two instances each advancing their own counter, the reordered fire-and-forget persist, and peers receiving text that was never stored."
+  cost="One DynamoDB round trip on the edit path, and every edit now contends on one item per document, so latency and write throughput per document are bounded. Whole-document edits still conflict constantly under real typing, which is why this is a step and not the answer."
+>
+The branch already has the counter. The next step moves it into the store. Replace the goroutine with a synchronous `UpdateItem` carrying a condition on the version attribute, and only broadcast if it succeeds. Sketch, not run:
+
+```go
+// UpdateExpression: SET content = :c, version = :next
+// ConditionExpression: version = :base
+// on ConditionalCheckFailedException: return Aborted with the current version
+```
+
+The obvious alternative is to keep the in-memory counter and treat the database as a backup. That fails the moment there are two instances or one restart, because the store and the counter then disagree about history. Putting the compare-and-set in the store makes it the single arbiter, and the in-memory document becomes a cache of it. This also fixes ordering: the store accepts exactly one writer per version, so a late write cannot overtake an earlier one.
+</Proposal>
+
+The reason to keep going is item 4 of the table. Detecting conflicts is cheap and it is not collaboration. The next two proposals are about making concurrent edits succeed instead of fail.
+
+<Proposal
+  title="One writer per document: ownership as a lease with a fencing token"
+  invariant="For each document, at most one commit can succeed per sequence number, no matter how many nodes believe they own it."
+  removes="Retry storms from many writers racing on one item, and the stale owner problem: a node that paused, lost ownership, woke up and committed anyway."
+  cost="Lease renewals, an unavailability window of up to one lease interval when a node dies uncleanly, a handoff protocol, and a node-to-node forwarding path because the websocket and the owner are rarely on the same machine."
+>
+Routing a document id to a node by hash is the easy part and it is not the point. The hard part is that during a membership change two nodes disagree about who owns the document for a while, and a node that was paused for a long garbage collection cannot know that time passed. If correctness depends on each node's belief, two writers will eventually both commit.
+
+So the design stores ownership as a row: owner, expiry, and a token that increases on every acquisition. A commit writes the log entry and checks, in the same transaction, that the lease row still holds the committer's token. Sketch, not run: a `TransactWriteItems` with a condition check on the lease row and a put on the log item with `attribute_not_exists` on the sequence number.
+
+<Figure src="/diagrams/collab-lease-fencing.svg" alt="Sequence: node A holds token 7 and stalls, node B acquires token 8, A's late commit with token 7 is rejected by the store" caption="A handoff in which the old owner is wrong about being the owner. The store, not the node, rejects the late commit." kind="proposed" />
+
+Notice where safety comes from. It is the check in the store, not the lease timer. Clocks only affect liveness: if a node's clock is wrong it may take over too early or too late, and the worst case is a rejected commit and a retry. That is the reason to prefer this over the obvious alternatives. A lock service with a plain timeout has the stale-owner hole. Pure optimistic concurrency on the item, with no owner, is correct but every concurrent editor retries against every other.
+
+The handoff is where the work is. On a planned rebalance the old owner stops accepting edits, finishes committing what it has, and releases the lease, so the new owner takes over at once. On a crash the new owner waits for expiry. In both cases the rule that makes recovery simple is that a node broadcasts an edit only after it has committed. Whatever clients have seen is therefore in the log, and the new owner reads the head of the log and continues from there. Edits the old owner had accepted but not committed were never acknowledged, so clients still hold them and will resend them.
+</Proposal>
+
+<Proposal
+  title="Server-sequenced operations: simple operational transformation, and resume on reconnect"
+  invariant="Every client converges on the sequence the owner assigned, and a retried operation is applied exactly once."
+  removes="Whole-document conflicts for people who edit different places, the wrong text after a dropped connection, and double-applied operations after a resend."
+  cost="A transform function for each pair of operation types, a client that keeps an outbox and rebases it, a per-client counter stored with each commit, and log compaction with a fallback for clients that have been away too long."
+>
+Once one node orders the edits for a document, two things follow. The unit of change should be an operation, such as insert at a position or delete a range, tagged with the sequence number it was made against. And the owner transforms an incoming operation over the operations committed since that number, assigns the next sequence number, and appends it.
+
+I would pick operational transformation over a text CRDT, specifically because there is a single sequencer. The case for a CRDT is that it needs no central order. That benefit is unused here, because the ownership design already pays for a central order. A CRDT would still cost per-character identifiers, tombstones that need coordination to collect, and more difficulty enforcing server-side rules such as rejecting an edit from someone who lost access. Server-side OT for plain text needs only the pairs insert/insert, insert/delete and delete/delete, with a tie-break on the client id for inserts at the same position. If the product later needs long offline editing or peer-to-peer sync, that choice should be revisited, and I would say so up front. Rich text or tree structure also raises the transform count quickly.
+
+<Figure src="/diagrams/collab-op-pipeline.svg" alt="Sequence: client sends an operation, owner transforms and appends, ack is lost on disconnect, client resumes from last ack and resends, owner deduplicates" caption="Operations carry a client operation id and a base sequence. After a drop, the client resumes from its last acknowledged sequence." kind="proposed" />
+
+Reconnect is where the design is checked. The client remembers the last sequence number it has applied and keeps every unacknowledged operation in an ordered outbox. On reconnect it sends `resume` with that number and receives the missed operations. Among them may be its own operation, committed but never acknowledged. It recognises that by client operation id and drops it from the outbox. The remaining outbox entries are rebased over the replayed operations and resent with their original ids.
+
+The owner needs one piece of state to make resending safe: the highest client operation id committed for each client, written in the same transaction as the log entry. Because a client sends in order, a single counter per client and document is enough. A resend with an id at or below the counter is acknowledged again without being applied. The obvious alternative is to remember every operation id, which grows without bound.
+
+Two costs remain. Snapshots, taken every so many operations, are what make versions restorable, unlike today's timestamp labels, and they let the log be compacted. A client whose last sequence has been compacted away must reload from a snapshot, and its outbox may no longer be rebaseable. That case needs an explicit "your offline edits conflict" path.
+</Proposal>
+
+The order matters. The first proposal is a few days of work and removes silent loss. The lease is only worth building when there is more than one collaboration node. Operations are worth building when the conflict rate from whole-document edits makes the product unusable, which I would expect almost immediately with real typing.
+
+<Evidence
+  verified={[
+    "Read every .go file and all three .proto files in the public repo, and its git log: 15 commits, 17 to 28 July 2024.",
+    "Ran a six-line Go program (Go 1.22.5) that registers /ws twice on the default ServeMux: the second call panics with a pattern conflict.",
+    "Ran a copy of the collaboration-service Document struct through the aws-sdk-go-v2 attributevalue unmarshaller, with the module versions pinned in collaboration-service/go.mod: DocumentID stays empty without dynamodbav tags, and a nil item map returns no error.",
+    "Searched the repo: one ListenAndServe (gateway, :8080); SessionId appears only in the collaboration handler that returns it; no JWT parsing anywhere.",
+    "On the local branch sequenced-sync (not pushed, not merged; commits 84c84ac, ec8caeb, 2a4bb10, 33754e0), ran: cd collaboration-service && go vet ./... && go test -race -count=1 -ldflags=-linkmode=external -v ./ordering/ and saw four tests pass. The -linkmode=external flag is needed on this machine because the default test binary crashes with a dyld missing LC_UUID error under Go 1.22.5 on a new macOS.",
+  ]}
+  notRun={[
+    "None of the services, the gateway, gRPC calls or websocket paths were started, on the public repo or on the branch. They need AWS credentials and DynamoDB tables.",
+    "The public repo was not compiled by me.",
+    "The suspicion that ADD with a list value fails in UpdateItem is unrun.",
+    "The branch has no durable version, no ordering of the persist goroutine, and no merge of concurrent edits.",
+    "Everything under What I would build next is a design, not code. The Go sketch is unrun.",
+    "The OT versus CRDT comparison is argued from the design, with no benchmark and no prototype.",
+    "The cost of dialling a new gRPC client per request was not measured.",
+  ]}
+/>

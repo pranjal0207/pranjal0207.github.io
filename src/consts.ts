@@ -31,14 +31,13 @@ type Skill = {
   desc: string;
 }
 
-type Project = { 
-  id:number;
+type AlsoBuilt = {
   title: string;
   keywords: string;
-  github:string|null;
-  manuscript:string|null;
-  points:Array<string>;
-}
+  blurb: string;
+  github: string | null;
+  manuscript: string | null;
+};
 
 export const siteConfig: Config = {
   title: "Pranjal Rane",
@@ -175,114 +174,42 @@ export const TECHNICAL_SKILLS: Array<Skill> = [
 	}
 ];
 
-export const PROJECTS: Array<Project> = [
+// Smaller projects, one line each. The four with full case studies live in
+// src/content/projects. Numbers are left out unless the repo or paper backs them.
+export const ALSO_BUILT: Array<AlsoBuilt> = [
   {
-    id: 9,
-    title: "CleanRoom: Coding-Agent Patch Verifier",
-    keywords: "Python, MCP, LiteLLM, Docker, pytest",
-    github: "https://github.com/pranjal0207/CleanRoom",
-    manuscript: null,
-    points: [
-      "Built a deterministic, cheat-resistant verifier for AI coding agents (Python and pytest, no LLM judge): patches are graded in separate Docker workers with no network, seccomp and resource limits, and the verdict is computed outside the worker and fails closed",
-      "Built two process-isolated MCP servers on the official SDK (11 schema-validated tools, async verify API) so the agent cannot call the grader, smoke-tested them from Claude Code, and added a 213-line LiteLLM ReAct agent for Claude Sonnet 5.5 with offline tests only",
-      "Verified locally with a 23-fixture suite that caught or contained 22 of 22 scripted attacks (test edits, hardcoding, prompt injection, MCP misuse) and left the clean control unflagged, and caught a scripted cheater over MCP in 1.5 s with no API key",
-    ]
-  },
-  {
-    id: 1,
-    title: "Real-Time Document Collaboration Platform",
-    keywords: "Go, gRPC, WebSocket, AWS, Docker, Protocol Buffers, Next.js",
-    github: "https://github.com/pranjal0207/collaborative-doc-platform",
-    manuscript: null,
-    points: [
-      "Built a collaborative document editor in Go that streams edits and user activity over WebSocket connections to other connected users",
-      "Used gRPC and Protocol Buffers for service communication, stored documents in DynamoDB, and deployed the service in Docker on EC2",
-    ]
-  },
-	{
-    id: 2,
-    title: "StreamCraft - Video Streaming Service",
-    keywords: "Javascript, AWS (S3, DynamoDB, Lamda, CloudFront), Kafka",
-    github: "https://github.com/pranjal0207/stream-craft-client",
-    manuscript: null,
-    points: [
-      "Increased concurrent upload capacity by 30% & reduced processing time, by integrating AWS SQS for efficient uploads to S3",
-      "Reduced data sync time by 15% using DynamoDB and Lambda, enhancing event-driven triggers & real-time handling",
-      "Introduced real-time alerts for video creators via Kafka, thus increasing user engagement in terms of comments and likes",
-      "Enhanced video playback quality by coupling AWS S3 with CloudFront, ensuring high-quality content delivery to end-users"
-    ]
-  },
-  {
-    id: 3,
-    title: "Job Description Summarization Plugin",
-    keywords: "Flask, Generative AI, Large Langauge Models, AWS",
-    github: null,
-    manuscript: null,
-    points: [
-      "Developed browser plugin for summarizing job descriptions & identifying key skills, using Falcon 7B (Large Language Model)",
-      "Employed Flask for LLM interactions and Node.js with Express.js for managing other backend services, hosted on AWS",
-      "Enhanced plugin scalability and reliability by using AWS EC2 for hosting and AWS Lambda for asynchronous operations",
-
-    ]
-  },
-  {
-    id: 4,
-    title: "CROWD - A Social Network Application",
-    keywords: "MongoDB, Express.js, React, Node.js (MERN)",
+    title: "CROWD, a social network",
+    keywords: "MongoDB, Express.js, React, Node.js",
+    blurb: "Full-stack social network: accounts, posts and friend lists on the MERN stack.",
     github: "https://github.com/pranjal0207/crowd",
     manuscript: null,
-    points: [
-      "Built full-stack social media application using MERN stack, enabling user registration and login, & dynamic real-time updates",
-      "Designed a responsive and engaging frontend with ReactJS, integrated with an Express.js API for user activity handling",
-      "Utilized MongoDB’s NoSQL flexibility for efficient, scalable management and quick retrieval of user data, posts, and comments",
-
-    ]
   },
   {
-    id: 5,
-    title: "Stock Portfolio Management",
-    keywords: "Java, MVC, SQL, Object-Oriented Programming & Design",
-    github: "https://github.com/pranjal0207/portfolio-manager",
-    manuscript: null,
-    points: [
-      "Developed a real-time stock portfolio management application in Java, achieving robust and scalable design by implementing MVC architecture with design patterns like Factory and Singleton, adhering to SOLID principles",
-      "Attained 97% code coverage and minimized potential defects by rigorously writing JUnit tests for functionality testing",
-      "Ensured efficient data caching and accessibility by fetching real-time stock data using the Alphavantage API, storing it in SQL, and employing programming constructs like stored procedures, functions, and triggers", 
-    ]
-  },
-  {
-    id: 6,
-    title: "Credit Worthiness of a Customer",
-    keywords: "Self-supervised Machine Learning, Binary Classification Model",
+    title: "Credit worthiness of a customer",
+    keywords: "Python, scikit-learn, Jupyter",
+    blurb: "Notebook comparing classification algorithms for predicting credit card default on a Taiwan bank dataset.",
     github: "https://github.com/pranjal0207/credit-worthiness-of-customer",
     manuscript: null,
-    points: [
-      "Increased concurrent upload capacity by 30% & reduced processing time, by integrating AWS SQS for efficient uploads to S3",
-      "Reduced data sync time by 15% using DynamoDB and Lambda, enhancing event-driven triggers & real-time handling",
-      "Introduced real-time alerts for video creators via Kafka, thus increasing user engagement in terms of comments and likes",
-      "Enhanced video playback quality by coupling AWS S3 with CloudFront, ensuring high-quality content delivery to end-users"
-    ]
   },
   {
-    id: 7,
-    title: "Face Mask Detection and Face Recognition",
-    keywords: "Computer Vision, Deep Learning",
+    title: "Face mask detection and face recognition",
+    keywords: "ResNet101, ResNet-34, deep metric learning",
+    blurb: "Web-based system that detects face masks and recognises faces; published as a paper.",
     github: "https://github.com/TY-Project-Group/Web-based-system-for-face-mask-detection-and-face-recognition",
     manuscript: "https://www.ijariit.com/manuscripts/v7i4/V7I4-1684.pdf",
-    points: [
-      "Optimized ResNet101 architecture to accurately detect face masks over faces, achieving a remarkable 99% detection accuracy",
-      "Implemented a Deep Metric Learning network with ResNet-34 architecture, for recognizing individuals’ faces with precision",
-    ]
   },
   {
-    id: 8,
-    title: "Tool for Automatic Question Generation",
-    keywords: "Natural Language Processing, NLTK, SpaCy",
+    title: "Automatic question generation",
+    keywords: "NLTK, SpaCy, Gaussian Naive Bayes",
+    blurb: "Generates questions from scanned notes by picking answer phrases with a Gaussian Naive Bayes classifier and building distractors from word embeddings; published as a paper.",
     github: "https://github.com/pranjal0207/Automatic-Question-Generator",
     manuscript: "https://www.irjet.net/archives/V8/i9/IRJET-V8I9249.pdf",
-    points: [
-      "Attained 87% accuracy in identifying answer phrases using a Gaussian Naive Bayes classifier on the SQuAD 1.0 dataset",
-      "Utilized word embeddings and cosine similarity to generate distractors for the questions, enhancing the tool’s robustness",
-    ]
+  },
+  {
+    title: "Job description summarisation plugin",
+    keywords: "Flask, Falcon 7B, AWS",
+    blurb: "Browser plugin that summarises job descriptions and pulls out key skills with a Falcon 7B model behind a Flask service. Not open source.",
+    github: null,
+    manuscript: null,
   },
 ];

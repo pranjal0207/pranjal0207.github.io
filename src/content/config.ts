@@ -10,4 +10,20 @@ const blog = defineCollection({
   }),
 });
 
-export const collections = { blog };
+// Case studies. `thesis` is the one design idea the page argues; `status` is
+// the honest state of the code, not of the ambition.
+const projects = defineCollection({
+  type: 'content',
+  schema: z.object({
+    title: z.string(),
+    thesis: z.string(),
+    description: z.string(),
+    status: z.enum(['built', 'prototype']),
+    order: z.number(),
+    stack: z.array(z.string()),
+    repo: z.string().url().optional(),
+    thumb: z.string().optional(),
+  }),
+});
+
+export const collections = { blog, projects };

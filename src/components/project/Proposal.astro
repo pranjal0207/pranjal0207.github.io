@@ -1,0 +1,25 @@
+---
+// A design idea that has NOT been built. The label is rendered here, so a
+// proposal cannot appear unlabelled, and the build fails if the three
+// justifications are missing: what it protects, what it removes, what it costs.
+interface Props {
+  title: string;
+  invariant: string;
+  removes: string;
+  cost: string;
+}
+const { title, invariant, removes, cost } = Astro.props;
+for (const [k, v] of Object.entries({ title, invariant, removes, cost })) {
+  if (!v || !String(v).trim()) throw new Error(`Proposal: "${k}" is required`);
+}
+---
+<aside class="proposal" aria-label={`Proposal, not built: ${title}`}>
+  <p class="proposal-label">PROPOSAL, NOT BUILT</p>
+  <h4 class="proposal-title">{title}</h4>
+  <div class="proposal-body"><slot /></div>
+  <dl class="proposal-why">
+    <dt>Invariant it protects</dt><dd>{invariant}</dd>
+    <dt>Failure it removes</dt><dd>{removes}</dd>
+    <dt>What it costs</dt><dd>{cost}</dd>
+  </dl>
+</aside>

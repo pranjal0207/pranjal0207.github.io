@@ -1,0 +1,226 @@
+---
+title: "StreamCraft: who may see which video"
+thesis: "In a video platform the interesting design is the access-control surface, not the storage: three roles, a moderation state and signed URLs together decide who sees what, and that rule needs one home."
+description: "A code review of StreamCraft, a three-role video platform on Express, MongoDB and S3. It traces the visibility rule, the upload and playback paths, and what I would change first."
+status: prototype
+order: 4
+stack: ["Express", "Node.js", "MongoDB", "Mongoose", "AWS S3", "multer-s3", "JWT", "bcrypt", "React", "TypeScript", "Redux"]
+repo: "https://github.com/pranjal0207/stream-craft-server"
+---
+
+import Figure from '../../components/project/Figure.astro';
+import Proposal from '../../components/project/Proposal.astro';
+import Evidence from '../../components/project/Evidence.astro';
+import Status from '../../components/project/Status.astro';
+
+StreamCraft is a video-sharing prototype with three kinds of account: consumers who watch, uploaders who publish, and moderators who can take a video down. It was built by a small team, and I am reviewing it here as code I know well, not as a finished product.
+
+Storage is the boring part. S3 holds the bytes and MongoDB holds the metadata. The hard question is the access-control surface: for a given caller and a given video, what may they see, and where in the code is that decided? Today the answer is spread over several places, and reading them side by side is the most useful thing the project taught me.
+
+## The design on one page <Status kind="prototype" />
+
+<Figure src="/diagrams/streamcraft-architecture.svg" alt="Component diagram: a React client with consumer, uploader and moderator views talks to an Express API with authentication middleware, controllers and S3 services. The API uses MongoDB for metadata and S3 for objects. The browser also reads video bytes directly from S3 through signed URLs." caption="The client, the Express process, MongoDB and S3. Uploads pass through Express; playback goes from S3 to the browser directly." />
+
+The server is one Express process with three route groups (`/api/login`, `/api/user`, `/api/video`). The client is a React and TypeScript app that keeps the token and role in a persisted Redux store and shows a different set of controls per role. Everything interesting happens in `src/controllers/video.js`, `src/middleware/authentication.js` and `src/services/s3/`.
+
+| Decision | Chosen | Rejected | What it costs |
+| --- | --- | --- | --- |
+| Roles | Three Mongoose models (`ConsumerUser`, `UploaderUser`, `ModeratorUser`), each with a `type` field | One `User` with a `role` field | Shared fields are copied three times, `getUserClass` is copied in two controllers, every lookup needs the type up front, and one email can exist in three collections |
+| Moderation | A boolean `moderated` on `Video`, flipped by `PUT /:videoId/moderate` | A status enum with recorded transitions | No reason, no actor on the video, no idempotence, and no state for "uploaded but not yet playable" |
+| Identity | JWT payload `id` and `type`, copied into `req.body` by middleware | A separate `req.auth` object | Verified identity shares a namespace with client input, which body parsers can overwrite |
+| Optional login | `verifyTokenWithContinue` on the two read routes | Require a token on every read | The failure path has to clean up after itself, and it does not fully |
+| Upload | `multer-s3` streams the file through Express to S3 | Presigned URLs, browser to S3 | The API host carries every video byte and holds the connection open for the whole transfer |
+| Playback | Signed `getObject` URL, `Expires: 3600` | Streaming the bytes through the API | The URL is a bearer capability: whoever holds it can read the object for an hour |
+| S3 keys | `uploaderId/videoId/video` and `.../thumbnail` | Flat keys by video id | Ownership is baked into the key, and delete works by prefix |
+| Ownership | `uploadedVideos` array on the uploader plus `uploaderId` on the video | One reference only | Two records of the same fact, written one after the other, not atomically |
+
+## How it works
+
+### Three roles, three models
+
+Each role is its own collection. An uploader document carries `uploadedVideos`, `subscribers` and a required `description`. A consumer document carries `subscriptions`. A moderator document carries `moderatedVideos`. The client mirrors this with a discriminated union of `ConsumerState | UploaderState | ModeratorState` in `src/pages/SignIn/reducer.tsx`, so the compiler knows which fields exist for which role.
+
+That split buys real things. The schema can require an uploader description and nothing else can forget it. A moderator account never accumulates watch history. The client types stay honest.
+
+It also costs. `UploaderUser` declares `likedVideos`, `dislikedVideos` and `viewHistory`, but the like and dislike handlers only ever load a `ConsumerUser`, so those uploader fields can never be written by the code I read. The role is chosen by the URL, because `POST /api/login/:type` and `POST /api/login/:type/register` both pick the collection from `req.params.type`. And the same `getUserClass` function is defined in both `login.js` and `user.js`. I would not call that a mistake in the abstract, but it is the first sign that the role lives in too many places.
+
+### How identity reaches a controller
+
+Both middlewares verify the JWT and then copy the claims into the request body:
+
+```js
+// src/middleware/authentication.js
+const verified = jwt.verify(token, process.env.JWT_SECRET);
+const decoded = jwt.decode(token);
+
+req.body.id = decoded.id;
+req.body.type = decoded.type;
+next();
+```
+
+Controllers then read `req.body.id` and `req.body.type` as if they were trusted. On the strict route (`verifyToken`) that holds, because the middleware overwrites whatever the client sent. The token itself carries no expiry: `generateToken` in `login.js` calls `jwt.sign` without `expiresIn`. The `type` claim is also taken from the URL segment at login, not from the collection that matched.
+
+### The visibility rule, written twice
+
+A moderated video is hidden. Who may still see it is decided inline, in `getVideoByID`:
+
+```js
+// src/controllers/video.js (getVideoByID)
+const moderatorTypeFlag = req.body.type === "moderator";
+let canSeeModeratedVideoFlag = moderatorTypeFlag;
+
+if (!moderatorTypeFlag && userId) {
+  const user = await UploaderUser.findOne({ user_id: userId });
+  if (user)
+    canSeeModeratedVideoFlag = user.uploadedVideos.includes(videoId);
+}
+
+const findParameters = {
+  video_id: videoId,
+};
+if (!canSeeModeratedVideoFlag) findParameters.moderated = false;
+```
+
+`getThumbnailById` contains the same block, line for line. I diffed the two by eye and they agree today. A third variant lives in `getUploaderVideos` in `user.js`, which tests `userId === loggedInId` instead of scanning `uploadedVideos`. The list endpoints use two different spellings of "not moderated": `moderated: false` in `getTopVideos` and `moderated: { $ne: true }` in `getVideoWithQuery`. They match only because Mongoose writes the default.
+
+<Figure src="/diagrams/streamcraft-visibility.svg" alt="Table of six caller types against an unmoderated and a moderated video, showing that a moderator and the owning uploader see moderated videos, and that an anonymous caller who sends type moderator in the request body also sees metadata and a thumbnail URL." caption="The visibility decision as the code behaves, including the last row, which is a bug." />
+
+Moderation itself is one handler. It loads the moderator, appends the video id to `moderatedVideos`, and flips the flag:
+
+```js
+// src/controllers/video.js (moderateVideo)
+user.moderatedVideos.push(videoId);
+await user.save();
+
+const moderatedFlag = video.moderated;
+video.moderated = !moderatedFlag;
+await video.save();
+```
+
+So the machine has two states and one transition that goes both ways, and the handler cannot say which way it meant to go.
+
+### Playback
+
+<Figure src="/diagrams/streamcraft-playback.svg" alt="Sequence diagram. The browser calls getVideo with an optional token. Express checks visibility in MongoDB, signs an S3 URL that expires in 3600 seconds, pushes the video id onto the consumer's view history, and returns metadata and the URL. The browser then reads the video from S3 directly." caption="The playback path. The API decides who gets a URL, and S3 serves the bytes." />
+
+Playback is the well-built part. The API never touches video bytes here. It decides visibility, then signs a URL:
+
+```js
+// src/services/s3/get.js
+const params = {
+  Bucket: AWS_BUCKET_NAME,
+  Key: key,
+  Expires: 3600,
+};
+```
+
+The URL is returned only when a token is present (`if (userId)`), so an anonymous caller gets metadata and a null `videoUrl`. Any valid token of any role gets a URL for any visible video. The client page in `src/pages/Video.tsx` matches that: it shows "Please Sign-In to view this video" when the token is empty, then puts `videoUrl` into a `video` element.
+
+Each consumer view also writes to the user document:
+
+```js
+// src/controllers/video.js (getVideoByID)
+if (req.body.type == "consumer") {
+  const user = await ConsumerUser.findOne({ user_id: userId });
+  user.viewHistory.push(videoId);
+  await user.save();
+}
+```
+
+### Upload
+
+<Figure src="/diagrams/streamcraft-upload-as-built.svg" alt="Sequence diagram of POST newVideo. The uploader's browser sends a multipart body to Express. The multer-s3 middleware streams the file to S3. Only after that does the controller write the uploader array and the Video document in MongoDB. A box lists the failure windows." caption="Upload as built. Bytes pass through the Express process, and the database write comes last." />
+
+`handleUploadMiddleware` builds a fresh multer instance per request with a `multer-s3` storage engine. The object key is `userId/fileId/video` or `userId/fileId/thumbnail`, with no extension. The controller, `createNewVideo`, runs only after the stream has finished, then pushes the id onto `uploadedVideos` and inserts the `Video` document.
+
+The type filter is the part I want to read slowly:
+
+```js
+// src/services/s3/upload.js
+const extension = mime.split(".").pop();
+return allowedVideoExtensions.includes(extension);
+```
+
+The list holds full MIME types such as `video/mp4`, but the code splits the string on a dot and takes the last piece. For every type in the list there is no dot, so the split returns the whole string and the check works by accident. The accident has a cost. A declared type of `x.video/mp4` becomes `video/mp4` and passes. And in any case the value is the `Content-Type` the client declared for that part, not something the server looked at.
+
+## Where it breaks
+
+I verified each item below by reading the file named. Three I also reproduced in a scratch directory outside the repo; those are marked.
+
+- **An unauthenticated caller can pose as a moderator** (`src/middleware/authentication.js`). On a bad or missing token, `verifyTokenWithContinue` sets `req.body.id = null` and calls `next()`. It does not clear `req.body.type`. Express parses a JSON body on a GET, so a request with no token and the body `type: moderator` reaches the controller with `moderatorTypeFlag` true. I ran the real middleware file in a scratch Express app and it printed `{"id":null,"type":"moderator","moderatorFlag":true}`. `getThumbnailById` does not need an id, so it would return a moderated video's metadata and a signed thumbnail URL. I did not run it against MongoDB.
+- **Multipart uploads let the client set its own identity** (`src/services/s3/upload.js`, `video.js`). Multer replaces `req.body` when it starts parsing, wiping the `id` that `verifyToken` set. The upload code re-sets `id` and `videoId` only when a file is accepted. I reproduced this with the real middleware and a stand-in storage engine that mimics that re-set (not the real `multer-s3`, not S3). With no acceptable file, the controller saw `id` and `videoId` exactly as the client sent them. In `createNewVideo` that means a `Video` record under another uploader's id, if that id belongs to an uploader.
+- **Authorisation outside the video path is thin** (`src/routes/user.js`, `src/controllers/user.js`). `PUT /api/user/:type/:user_id` requires a token but never compares `user_id` with the token's id, so any signed-in account can change anyone's email or password. `GET /api/user/:type/:user_id` has no middleware and returns the user document without removing the password hash; only `login` deletes it. `getWatchedVideos` has the same missing owner check.
+- **Registration throws at HEAD** (`src/controllers/login.js`). `createNewUser` passes `isUploader` to `createUser`, but that name exists only inside `getUserClass`. I read this as a `ReferenceError` on every call. I did not run it. If so, no account can be created through the API, and uploader accounts could not get their required description either.
+- **Moderation is a toggle** (`src/controllers/video.js`). Two moderators acting together can undo each other. `moderatedVideos` gets a duplicate entry on every flip. The `moderated` check exists on the two single-video reads, the list reads, and the uploader's list. It does not exist on `likeVideo`, `addComment`, `getComments` or `getWatchedVideos`, so a hidden video keeps its comments and likes reachable by id, and stays in watch history.
+- **A signed URL outlives a takedown** (`src/services/s3/get.js`). The URL lasts 3600 seconds and nothing can revoke it. A moderator hides a video and anyone holding a fresh URL keeps playing it for up to an hour.
+- **Upload has no limits or role check** (`src/services/s3/upload.js`, `src/routes/video.js`). The multer options are `fileFilter` and `storage` only, with no `limits`. The route uses `verifyToken`, not a role check, so a consumer's token can write to S3 and only then gets "UploaderUser not found" from the controller. A file that fails the filter is dropped without an error, and the `Video` row is still created. An unknown `tagName` makes `tag.tagId` throw after the bytes are stored and after `uploadedVideos` was saved. Each of these leaves an orphan.
+- **History grows without bound and `views` never moves** (`src/controllers/video.js`). Every consumer view appends to `viewHistory`, with duplicates, in a document that is loaded and saved whole. I found no code that increments `Video.views`.
+- **Role gating in the client is cosmetic** (`src/pages/UploadVideo/index.tsx`, `Video.tsx`). The upload form and the FLAG button check the role from the persisted store. That is fine for layout, but the server must not rely on it, and as above the upload route does. The upload form also has a small bug: the "Movies" option has the value `Music`, and the tag state starts as an empty string, so a user who never touches the dropdown sends no tag.
+
+The lesson I take from the list is that the video controller reads like a feature list, and the rules were added one handler at a time. Each handler is locally reasonable. The system is not.
+
+## What I would build next
+
+### A policy function and a real moderation state
+
+<Proposal title="One canView function, and moderation as a state machine" invariant="For every caller and every video, every read path gives the same answer: the same rule, evaluated by the same code, against the same state." removes="The drifting copies of the visibility rule, the toggle that two moderators can fight over, comments and history that ignore a takedown, and the unauthenticated type claim." cost="A migration from the boolean to a status field, one extra field per video for the takedown reason, and touching every read handler. Roughly one conditional write per transition instead of one read-modify-write.">
+The obvious alternative is to keep the boolean and fix each handler where it is wrong. That fixes today's bugs and leaves the next handler free to invent its own rule, which is how the current four variants happened.
+
+Step one is small. Extract the block from `getVideoByID` into one function, `canView(actor, video)`, and call it from `getVideoByID`, `getThumbnailById` and `getUploaderVideos`. Compare ownership with `video.uploaderId === actor.id`. That field is already on the document the handler has loaded, so the `UploaderUser` lookup and the `uploadedVideos` scan disappear, and the function becomes cheaper than the code it replaces. Then call it from the comment, like and history paths too. A table-driven test over callers and states is the check that matters.
+
+Step two is the state machine in the diagram below: `UPLOADING`, `PUBLISHED`, `TAKEN_DOWN`, `DELETED`. A boolean cannot say "uploaded but not yet playable", and the upload design in the next proposal needs exactly that state. Each transition is a conditional write, `findOneAndUpdate` where the state equals the expected source, so a repeat or a stale click matches nothing. A takedown records the moderator and a reason. Sketch, not run: `findOneAndUpdate({ video_id, state: "PUBLISHED" }, { state: "TAKEN_DOWN", reason, by })`.
+
+This does not solve revocation. A URL already issued stays valid until it expires. Shortening `Expires` to minutes narrows the window, but the browser's `video` element keeps requesting the same URL while it plays, so a short expiry needs a refresh path in the player. I would pick the window after measuring how long real sessions last, and I have not done that.
+</Proposal>
+
+<Figure kind="proposed" src="/diagrams/streamcraft-proposed-moderation-states.svg" alt="State machine with UPLOADING, PUBLISHED, TAKEN_DOWN and DELETED. Legal transitions are confirm, takedown, reinstate, delete and abort. Below it, rows say who may trigger each transition and which transitions are illegal." caption="The video lifecycle I would use instead of the boolean. Every arrow is one conditional write." />
+
+### Identity only from the verified token
+
+<Proposal title="Derive identity from the token, never from the request body" invariant="Who the caller is comes from exactly one place, the verified token, and no body parser, multipart parser or client field can write to it." removes="The anonymous moderator claim, the client-chosen id on multipart uploads, and the habit of controllers trusting a shared body object." cost="About two dozen edits (the reads of `req.body.id` and `req.body.type` across the controllers and the upload service, plus the middleware itself), a decision on token lifetime, and a role lookup per request if the role is read from the database.">
+The obvious alternative is to patch the two holes: clear `req.body.type` in the `catch` of `verifyTokenWithContinue`, and re-assert the id after multer. I would do both first, because they are one line each. But they leave the structure that caused the bug, which is that identity and client input are the same object.
+
+The durable version has the middleware set `req.auth = { id, role }` and nothing else. Controllers read `req.auth`. The optional-login middleware sets `req.auth` to null on failure and sets nothing else, so there is no half-cleaned state to forget about. A failed token on a strict route returns 401, not the current 500 and 403 mix.
+
+Two further changes belong with it. The role should come from the collection that matched the login, not from the URL, and registration for moderators should not be open to anyone who knows the path. A token expiry is a policy call, and short tokens with a refresh path cost more than they save on a prototype. I would still set one.
+
+I counted 23 lines that touch `req.body.id` or `req.body.type` with `grep`, five of them in the middleware. That is the whole size of the change.
+</Proposal>
+
+### Direct-to-S3 multipart upload
+
+<Proposal title="Presigned multipart upload with an upload-session record" invariant="The API server never carries video bytes, and a video becomes visible only after the server has checked the stored object, not the client's description of it." removes="The orphan objects and orphan rows from the current order of writes, the single long request that dies on a slow link or a restart, and the API host as a bandwidth bottleneck." cost="Four more moving parts: a session record, part-URL signing, a completion check, and a lifecycle rule for abandoned uploads. Plus a client that splits files and retries parts.">
+This is the standard answer for large uploads, and I would not call it clever. The question is whether this codebase earns the extra parts.
+
+What makes it worth it here is the failure list above. Every byte now crosses the API host twice, in from the browser and out to S3. On a default Node 20 server the request timeout is 300000 ms; I printed it. At that limit a 2 GiB file needs 2048 MiB over 300 s, about 6.8 MiB/s or roughly 55 Mbit/s of sustained uplink, so the same upload either succeeds or does not depending on the viewer's connection and whether the API host restarted mid-transfer. Direct upload also lets the retry unit be one part, not the whole file. An illustrative 2 GiB file in 8 MiB parts is 256 parts, so a dropped connection costs one part.
+
+What would make it not worth it is a product of short clips with a hard size cap. Then a size limit in multer and a role check on the route (both one-line fixes, and step one here) would do, and the single request is simpler to reason about than a session.
+
+The flow is in the diagram. The server cannot trust the declared type and size, so completion does the checking: list the parts, complete the upload, read the object's real size with a head request, and read the first bytes to see whether they look like a video container. Only then does the session move from `UPLOADING` to `PUBLISHED`. A lifecycle rule aborts multipart uploads that never complete, so abandoned parts are not stored forever.
+</Proposal>
+
+<Figure kind="proposed" src="/diagrams/streamcraft-proposed-presigned-upload.svg" alt="Sequence diagram. The browser starts an upload with the API, which inserts a session and creates a multipart upload. The browser sends parts straight to S3. On completion the API lists parts, completes the upload, checks the size and first bytes, and publishes." caption="Presigned multipart upload. The API handles small JSON calls and verifies the assembled object before publishing." />
+
+<Evidence
+  verified={[
+    "Read in full: the server's models, the user, login and video controllers, the three route files, middleware/authentication.js, services/s3/upload.js, get.js and delete.js, and config/aws-s3-config.js.",
+    "Read the client's App.tsx, store, interfaces, the upload page and its client.ts, the video page, and the sign-in reducer.",
+    "Ran the real middleware/authentication.js inside a scratch Express app (outside the repo, with express, jsonwebtoken and multer installed there). A GET with no token and body type moderator produced id null, type moderator, moderatorFlag true. The same body with an invalid token gave the same result. A valid token on the strict route overwrote a client-sent id and type. No token on the strict route returned 403, an invalid token returned 500.",
+    "Ran multer 1.x with the real verifyToken in the scratch app and a stand-in storage engine that mimics upload.js. A multipart field named id survived when no file was accepted. With a file accepted and the field after it, id became an array of the token id and the client value.",
+    "Ran the mime.split on a dot logic in Node: video/mp4 stays video/mp4, x.video/mp4 becomes video/mp4 and passes, video/mp4 with a codecs parameter becomes 42E01E and fails.",
+    "Printed the http server defaults on the local Node v20.4.0: requestTimeout 300000 ms.",
+    "Counted with grep: 23 lines mention req.body.id or req.body.type; 5 are in the middleware, 18 elsewhere."
+  ]}
+  estimates={[
+    "The 2 GiB, 300 s, 6.8 MiB/s and 55 Mbit/s figures are arithmetic on one illustrative file size, not a measurement of this app.",
+    "The 256-part figure is 2048 MiB divided by 8 MiB, for an illustrative part size I chose.",
+    "I describe the unauthenticated thumbnail leak from reading getThumbnailById plus the middleware run. The handler itself was not executed."
+  ]}
+  notRun={[
+    "I did not run StreamCraft end to end. It needs AWS credentials, an S3 bucket and MongoDB, and I used none of them.",
+    "I did not run the registration path; the ReferenceError is from reading login.js.",
+    "I did not test real S3 behaviour: signed URL expiry, multer-s3 streaming, memory use during upload, or delete by prefix.",
+    "Nothing in the proposals is built: not canView, not the state machine, not req.auth, not presigned multipart. The sketch in the first proposal is unrun.",
+    "The server has no test files and its test script starts nodemon; the client has only the default App.test.tsx, which I did not run."
+  ]}
+/>

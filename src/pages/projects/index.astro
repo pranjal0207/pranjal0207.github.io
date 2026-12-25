@@ -1,0 +1,42 @@
+---
+import Layout from '../../layouts/Base.astro';
+import Status from '../../components/project/Status.astro';
+import { getCollection } from 'astro:content';
+import { ALSO_BUILT } from '../../consts';
+
+const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
+---
+
+<Layout title="Projects" description="Case studies of four systems: what each one decides, what it costs, where it breaks, and what I would build next.">
+	<h1 class="title">Projects</h1>
+
+	<p class="mb-4 sm:mb-8">
+		Four systems, written up the way I would review them: the design decision at the centre, the alternatives I
+		rejected, what each choice costs, and where it breaks. Anything that is not built is labelled as a proposal.
+	</p>
+
+	<ul class="space-y-6">
+		{projects.map((p) => (
+			<li class="proj-card">
+				<h2 class="sub-title">
+					<a href={`/projects/${p.slug}`}><u>{p.data.title}</u></a>
+				</h2>
+				<p class="mb-2"><Status kind={p.data.status} /> <span class="proj-stack">{p.data.stack.join(' · ')}</span></p>
+				<p class="proj-thesis">{p.data.thesis}</p>
+				<p class="mt-2"><a href={`/projects/${p.slug}`}><u>Read the case study →</u></a></p>
+			</li>
+		))}
+	</ul>
+
+	<h2 class="sub-title mt-10">Also built</h2>
+	<ul class="space-y-3">
+		{ALSO_BUILT.map((p) => (
+			<li>
+				<strong>{p.title}</strong> <span class="proj-stack">{p.keywords}</span>
+				<br />{p.blurb}
+				{p.github && <> <a href={p.github} target="_blank" rel="noopener noreferrer"><u>Code</u></a></>}
+				{p.manuscript && <> · <a href={p.manuscript} target="_blank" rel="noopener noreferrer"><u>Paper</u></a></>}
+			</li>
+		))}
+	</ul>
+</Layout>

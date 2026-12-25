@@ -1,0 +1,15 @@
+---
+// A status chip. The label is text, so it survives print and screen readers.
+interface Props {
+  kind: 'built' | 'prototype' | 'proposed' | 'measured';
+}
+const { kind } = Astro.props;
+const labels = {
+  built: 'Built',
+  prototype: 'Prototype',
+  proposed: 'Proposed, not built',
+  measured: 'Measured',
+};
+if (!(kind in labels)) throw new Error(`Status: unknown kind "${kind}"`);
+---
+<span class={`status status-${kind}`}>{labels[kind]}</span>

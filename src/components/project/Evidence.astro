@@ -1,0 +1,24 @@
+---
+// "Claims and evidence": every case study ends with what was checked, what is
+// an estimate, and what has not been run. Only `verified` is required.
+interface Props {
+  verified: string[];
+  estimates?: string[];
+  notRun?: string[];
+}
+const { verified, estimates = [], notRun = [] } = Astro.props;
+if (!verified || verified.length === 0) throw new Error('Evidence: "verified" must list at least one item');
+---
+<section class="evidence" aria-label="Claims and evidence">
+  <h3 class="evidence-title">Claims and evidence</h3>
+  <p class="evidence-k">Checked against the code</p>
+  <ul>{verified.map((v) => <li>{v}</li>)}</ul>
+  {estimates.length > 0 && (<>
+    <p class="evidence-k">Estimates (the arithmetic is shown where they appear)</p>
+    <ul>{estimates.map((v) => <li>{v}</li>)}</ul>
+  </>)}
+  {notRun.length > 0 && (<>
+    <p class="evidence-k">Not run yet</p>
+    <ul>{notRun.map((v) => <li>{v}</li>)}</ul>
+  </>)}
+</section>
