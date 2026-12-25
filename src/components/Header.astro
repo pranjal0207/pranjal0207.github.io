@@ -5,6 +5,7 @@ import ThemeToggle from '../components/ThemeToggle.astro';
 import Resume from './Resume.astro';
 
 const url = new URL(Astro.request.url);
+const resume = NAV_LINKS.find(nav => nav.title === "Resume");
 ---
 
 <header class="group relative mb-8 flex justify-between items-center gap-4" id="main-header">
@@ -44,6 +45,11 @@ const url = new URL(Astro.request.url);
 	</nav>
 
 	<div class="flex gap-2 items-center justify-center">
+		{resume && (
+			<a class="sm:hidden whitespace-nowrap text-sm text-accent underline py-2" href={resume.path} target="_blank" rel="noopener noreferrer">
+				Resume <span class="max-[359px]:sr-only">(PDF)</span><span aria-hidden="true"> ↗</span><span class="sr-only"> (opens in a new tab)</span>
+			</a>
+		)}
 		<ThemeToggle/>
 
 		<nav-button>

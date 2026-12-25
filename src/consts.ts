@@ -19,12 +19,18 @@ type WorkExperience = {
   position: string; 
   company: string;
   start: Date;
-  end: Date;
   points: Array<string>;
   compnay_link: string;
   technologies: string;
-  isPresent: boolean
-}
+} & ({ isPresent: true; end: null } | { isPresent: false; end: Date });
+
+type Education = {
+  school: string;
+  location: string;
+  degree: string;
+  gpa: string;
+  dates: string;
+};
 
 type Skill = {
   title: string;
@@ -39,13 +45,15 @@ type AlsoBuilt = {
   manuscript: string | null;
 };
 
+const DESCRIPTION = "Software Engineer II at Apple, building backend systems and AI agents. Case studies of systems I have built: the design decision, the alternatives I rejected, what each choice costs, and where it breaks.";
+
 export const siteConfig: Config = {
   title: "Pranjal Rane",
-  description: "Experienced Full Stack Software Engineer, with profound expertise in advanced cloud technologies specializing in scalable, production-grade software solutions with AI integration. Skilled in optimizing system efficiency and user engagement within both corporate and startup environments.",
+  description: DESCRIPTION,
   lang: "en-GB",
   profile: {
     author: "Pranjal Rane",
-    description: "Experienced Full Stack Software Engineer, with profound expertise in advanced cloud technologies specializing in scalable, production-grade software solutions with AI integration. Skilled in optimizing system efficiency and user engagement within both corporate and startup environments."
+    description: DESCRIPTION
   }
 }
 
@@ -100,7 +108,7 @@ export const WORK_EXPERIENCE: Array<WorkExperience> = [
       position: "Software Engineer II",
       company: "Apple",
       start: new Date("2024-11-01"),
-      end: new Date("2026-12-13"),
+      end: null,
       points: [
         "Co-architected a B2B platform to retire legacy middleware and turn partner onboarding from a code release into JSON config, enabling solution engineers to launch 20 integrations for 10 partners in 30 days, where one previously took about a month",
         "Built the platform's asynchronous Kafka workflows in Java (Quarkus, Camel), shipped to production with restart recovery, Oracle transaction state and per-step retry/skip policies, plus fan-out and fan-in routers for JSON and XML files",
@@ -163,16 +171,33 @@ export const WORK_EXPERIENCE: Array<WorkExperience> = [
 export const TECHNICAL_SKILLS: Array<Skill> = [
 	{
 		title: "Languages & Frameworks",
-		desc: "Java, Python, TypeScript, C#, Dart, Spring Boot, Quarkus, Apache Camel, ASP.NET, React, Node.js, Flutter",
+		desc: "Java, Python, Go, TypeScript, C#, Dart, Spring Boot, Quarkus, Apache Camel, ASP.NET, React, Node.js, Flutter, gRPC",
 	},
 	{
 		title: "Data & Infrastructure",
-		desc: "SQL, Oracle, MongoDB, DynamoDB, Apache Solr, TigerGraph, Kafka, AWS, Docker, OAuth 2.0",
+		desc: "SQL, Oracle, MongoDB, DynamoDB, Apache Solr, TigerGraph, Kafka, Protobuf, AWS, Docker, Kubernetes, OAuth 2.0",
 	},
 	{
 		title: "AI & Agent Engineering",
 		desc: "LangGraph, MCP, LiteLLM, ReAct Agents, RAG, Structured Outputs, Human-in-the-Loop, LLM Evaluation",
 	}
+];
+
+export const EDUCATION: Array<Education> = [
+  {
+    school: "Northeastern University",
+    location: "Boston, USA",
+    degree: "MS in Computer Science",
+    gpa: "3.9/4.0",
+    dates: "September 2022 - August 2024",
+  },
+  {
+    school: "University of Pune",
+    location: "India",
+    degree: "BS in Computer Engineering",
+    gpa: "3.88/4.0",
+    dates: "May 2022",
+  },
 ];
 
 // Smaller projects, one line each. The four with full case studies live in

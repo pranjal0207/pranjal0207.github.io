@@ -1,11 +1,13 @@
 ---
 import Layout from '../layouts/Base.astro';
-import { WORK_EXPERIENCE } from 'src/consts';
+import { WORK_EXPERIENCE, EDUCATION } from 'src/consts';
+import { getFormattedDate } from 'src/utils/date';
 
 ---
 
 <Layout
 	title="Work Experience"
+	description="Work history: B2B integration platform, Kafka workflows, caching, analytics and agentic tooling (Java, Quarkus, Camel, Kafka, Oracle, Solr, AWS)."
 >
 	<h1 class="title">Work Experience</h1>
 
@@ -15,6 +17,7 @@ import { WORK_EXPERIENCE } from 'src/consts';
             <>
             <div id={job.id.toString()} class="mb-8" style="max-width:90ch">
                 <h2 class="sub-title">{job.position} @ <u><a href={job.compnay_link} target="_blank" rel="noopener noreferrer" >{job.company}</a> </u></h2>
+                <p class="mb-2 text-sm">{getFormattedDate(job.start)} - {job.isPresent ? "Present" : getFormattedDate(job.end)}</p>
                 <p class="mb-2"><strong>Technologies:</strong> {job.technologies}</p>
                 <ul class="list-disc pl-5 space-y-2">
                 {job.points.map(point => (
@@ -24,6 +27,17 @@ import { WORK_EXPERIENCE } from 'src/consts';
             </div>
             </>
         ))}
-    
+
+    <section id="education" style="max-width:90ch">
+        <h2 class="title">Education</h2>
+        <ul class="space-y-4">
+            {EDUCATION.map(ed => (
+                <li>
+                    <h3 class="sub-title">{ed.degree}, {ed.school}</h3>
+                    <p class="text-sm">{ed.location}. {ed.dates}. GPA: {ed.gpa}</p>
+                </li>
+            ))}
+        </ul>
+    </section>
 </Layout>
 
