@@ -22,7 +22,7 @@ const { title = "", description = siteConfig.description, image } = Astro.props;
 		<a href="#content" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-[60] focus:bg-accent focus:px-3 focus:py-1.5 focus:font-semibold focus:text-bgColor">Skip to content</a>
 		<Header/>
 		<main id="content" tabindex="-1">
-			<section class="cody-bg">
+			<section>
 				<slot/>
 			</section>
 		</main>

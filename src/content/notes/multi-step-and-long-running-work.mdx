@@ -3,12 +3,6 @@ title: "Multi-step processes and long-running tasks"
 description: "Queues, workers, sagas and workflow engines: how to run work that is slow, has several steps, or must survive failure."
 order: 9
 group: Patterns
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: multi-step processes"
-    url: "https://www.hellointerview.com/learn/system-design/patterns/multi-step-processes"
-  - label: "Hello Interview: long-running tasks"
-    url: "https://www.hellointerview.com/learn/system-design/patterns/long-running-tasks"
 ---
 
 Some requests cannot finish inside a normal request-response cycle: video transcoding, report generation, an order that touches payment, inventory and shipping. Two related problems appear. The work is slow, so the caller should not wait. And the work has several steps, so a failure in the middle must leave things in a known state.
@@ -64,7 +58,7 @@ When the work is fast enough to do inline, when the user needs the result immedi
 - Publishing a message and writing the database as two unrelated steps.
 - Not telling the user what state their request is in.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] Say why the work cannot be synchronous
 - [ ] Show the job record and status values

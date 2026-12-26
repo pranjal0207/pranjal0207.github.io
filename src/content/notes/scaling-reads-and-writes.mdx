@@ -3,12 +3,6 @@ title: "Scaling reads and scaling writes"
 description: "Two different problems with different tools: replicas and caches for reads; partitioning, batching and queues for writes."
 order: 6
 group: Patterns
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: scaling reads"
-    url: "https://www.hellointerview.com/learn/system-design/patterns/scaling-reads"
-  - label: "Hello Interview: scaling writes"
-    url: "https://www.hellointerview.com/learn/system-design/patterns/scaling-writes"
 ---
 
 Reads and writes scale differently. Reads can be copied; a write has to land in one authoritative place first. Diagnose which one is the bottleneck before choosing a tool.
@@ -57,7 +51,7 @@ Writes are harder because each must be durable and ordered where it matters.
 - Treating replicas as free: they do not help write throughput at all, and each adds replication load to the primary.
 - Ignoring the read-after-write expectation.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] State the read-to-write ratio and the peak rates
 - [ ] Say which side is the bottleneck, with a number

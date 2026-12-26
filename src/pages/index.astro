@@ -1,106 +1,92 @@
 ---
 import BaseLayout from '../layouts/Base.astro';
-import SocialMediaLinks from "@/components/SocialMediaLinks";
-import { WORK_EXPERIENCE, TECHNICAL_SKILLS, NAV_LINKS } from 'src/consts';
+import { WORK_EXPERIENCE, TECHNICAL_SKILLS, EDUCATION, ALSO_BUILT, NAV_LINKS, socialLinks } from 'src/consts';
 import { getFormattedDate } from 'src/utils/date';
 import { getCollection } from 'astro:content';
-import ProjectCard from '../components/project/ProjectCard.astro';
-import Legend from '../components/project/Legend.astro';
+import Status from '../components/project/Status.astro';
 
 const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
-const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()).slice(0, 3);
+const posts = (await getCollection('blog')).sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+const notes = (await getCollection('notes')).sort((a, b) => a.data.order - b.data.order);
 const resume = NAV_LINKS.find((l) => l.title === 'Resume');
-
+const contacts = [
+	...(resume ? [{ label: 'Resume', href: resume.path }] : []),
+	...socialLinks.map((s) => ({ label: s.friendlyName === 'email' ? 'Email' : s.friendlyName === 'Github' ? 'GitHub' : s.friendlyName, href: s.link })),
+];
 ---
 
-<BaseLayout 
-	title="Home"
-	image='/demo.png'>
-	<section>
-		<h1 class="title">Pranjal Rane, Software Engineer</h1>
-
-		<p class="mb-4 sm:mb-8" style="max-width:80ch">
+<BaseLayout title="Home" image='/demo.png'>
+	<section class="mt-6">
+		<h1 class="mb-4 text-4xl font-semibold leading-tight">Pranjal Rane, Software Engineer</h1>
+		<p class="mb-3 text-lg" style="max-width:65ch">
 			I'm a Software Engineer II at Apple, building backend systems and AI agents. This site is where I write up systems I have built the way I would review them: the design decision, the alternatives I rejected, what each choice costs, and where it breaks.
 		</p>
-
-		<p class="mb-4" style="max-width:80ch">
+		<p class="mb-4" style="max-width:65ch">
 			At Apple, I co-architected a B2B platform to retire legacy middleware and turn partner onboarding from a code release into JSON config, enabling solution engineers to launch 20 integrations for 10 partners in 30 days.
 		</p>
-
-		<p class="proj-stack mb-4">Java · Quarkus · Kafka · Oracle · AWS · Python · Go · TypeScript · LangGraph · MCP</p>
-
-		<div class="mb-2 flex flex-wrap gap-3">
-			<a class="btn" href="/projects/cleanroom">Read the CleanRoom case study →</a>
-			<a class="inline-block border border-accent px-3 py-1.5 font-semibold text-accent hover:underline" href="/work">See my work experience</a>
-		</div>
-		<p class="mb-4 text-sm sm:mb-8">If you read one thing, read this: a verifier for AI coding agents.</p>
-
-		<div>
-			<span>You can find me on: </span>
-			<SocialMediaLinks/>
-		</div>
-
-		<nav class="mt-4" aria-label="Sections on this page">
-			<ul class="flex flex-wrap gap-x-4 gap-y-1">
-				<li><a href="#projects"><u>Projects</u></a></li>
-				<li><a href="#writing"><u>Writing</u></a></li>
-				<li><a href="#work"><u>Work</u></a></li>
-				<li><a href="#skills"><u>Skills</u></a></li>
-				{resume && <li><a href={resume.path} target="_blank" rel="noopener noreferrer"><u>Resume ↗</u></a></li>}
-			</ul>
-		</nav>
+		<ul class="flex flex-wrap gap-x-5 gap-y-1">
+			{contacts.map((c) => (
+				<li><a class="text-accent underline underline-offset-4" href={c.href} target="_blank" rel="noopener noreferrer">{c.label}</a></li>
+			))}
+		</ul>
 	</section>
 
-	<section id="work" class="mt-10">
-		<h2 class="title">Work Experience</h2>
+	<section class="home-block">
+		<h2>Experience</h2>
 		<ul class="space-y-2">
 			{WORK_EXPERIENCE.map(({ id, company, position, start, end, isPresent }) => (
 				<li class="flex flex-col sm:flex-row sm:justify-between sm:gap-4">
-					<span>{position} @ <a href={`/work/#${id}`}><u>{company}</u></a></span>
-					<span class="proj-stack">{getFormattedDate(start)} - {isPresent ? 'Present' : end && getFormattedDate(end)}</span>
+					<span><a class="underline underline-offset-4" href={`/work/#${id}`}>{company}</a>, {position}</span>
+					<span class="text-sm text-accent-2 sm:whitespace-nowrap">{getFormattedDate(start)} - {isPresent ? 'Present' : end && getFormattedDate(end)}</span>
 				</li>
 			))}
 		</ul>
-	</section>
-
-	{projects.length > 0 && (
-	<section id="projects" class="mt-16">
-		<h2 class="title">Selected projects</h2>
-		<p class="mb-2">Each one is written up as a design review: the decision, the alternatives, what it costs, where it breaks.</p>
-		<Legend />
-		<ul class="grid gap-4 md:grid-cols-2">
-			{projects.map((p) => <ProjectCard project={p} brief />)}
+		<ul class="mt-4 space-y-1 text-sm">
+			{EDUCATION.map((e) => <li>{e.school}, {e.degree}</li>)}
 		</ul>
-		<p class="mt-4"><a href="/projects"><u>All projects →</u></a></p>
 	</section>
-	)}
 
-	{posts.length > 0 && (
-	<section id="writing" class="mt-16">
-		<h2 class="title">Recent writing</h2>
-		<ul class="space-y-3">
-			{posts.map((post) => (
+	<section class="home-block">
+		<h2>Projects</h2>
+		<ul class="space-y-5">
+			{projects.map((p) => (
 				<li>
-					<a href={`/blog/${post.slug}`}><u class="font-bold">{post.data.title}</u></a>
-					<p style="max-width:80ch">{post.data.description.split(/(?<=\.)\s/)[0]}</p>
+					<h3 class="text-lg font-semibold">
+						<a class="underline underline-offset-4" href={`/projects/${p.slug}`}>{p.data.title}</a> <span class="font-sans"><Status kind={p.data.status} /></span>
+					</h3>
+					{p.data.plain && <p style="max-width:65ch">{p.data.plain}</p>}
+					<p class="text-sm text-accent-2">{p.data.stack.join(' · ')}</p>
 				</li>
 			))}
 		</ul>
-		<p class="mt-4"><a href="/blog"><u>All posts →</u></a></p>
+		<p class="mt-5 text-sm">
+			Also built: {ALSO_BUILT.map((p) => p.title).join(', ')}. <a class="text-accent underline underline-offset-4" href="/projects">All projects</a>
+		</p>
 	</section>
-	)}
 
-	<section id="skills" class="mt-16">
-			<h2 class="title">Technical Skills</h2>
-			<ul class="space-y-4 sm:space-y-2">
-				{
-					TECHNICAL_SKILLS.map(({ title, desc }) => (
-						<li>
-							<strong>{title}:</strong>
-							<p class="inline-block sm:mt-2">{desc}</p>
-						</li>
-					))
-				}
-			</ul>
+	<section class="home-block">
+		<h2>Writing</h2>
+		<ul class="space-y-1">
+			{posts.map((post) => <li><a class="underline underline-offset-4" href={`/blog/${post.slug}`}>{post.data.title}</a></li>)}
+		</ul>
+	</section>
+
+	<section class="home-block">
+		<h2>Notes</h2>
+		<ul class="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+			{notes.map((note) => <li><a class="underline underline-offset-4" href={`/notes/${note.slug}`}>{note.data.title}</a></li>)}
+		</ul>
+	</section>
+
+	<section class="home-block">
+		<h2>Skills</h2>
+		<dl class="space-y-3">
+			{TECHNICAL_SKILLS.map(({ title, desc }) => (
+				<div class="sm:grid sm:grid-cols-[14rem_1fr] sm:gap-4">
+					<dt class="font-semibold">{title}</dt>
+					<dd>{desc}</dd>
+				</div>
+			))}
+		</dl>
 	</section>
 </BaseLayout>

@@ -3,10 +3,6 @@ title: "Caching: where, how, and when it hurts"
 description: "Cache placement, write strategies, eviction, invalidation, and the failure modes that come with caching."
 order: 3
 group: Core concepts
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: caching"
-    url: "https://www.hellointerview.com/learn/system-design/core-concepts/caching"
 ---
 
 A cache keeps a copy of data somewhere cheaper to read than its source. It helps when the same data is read many times, when computing or fetching it is expensive, and when slightly stale data is acceptable. It adds a second copy that can disagree with the first, and most caching bugs are about that disagreement.
@@ -63,10 +59,10 @@ There are three honest options:
 - Caching per-user data in a shared key by accident.
 - Forgetting that a write-behind cache is a durability risk.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] Name what is cached, where, and why it is read-heavy
 - [ ] Pick a write strategy and state its failure mode
 - [ ] State eviction policy and TTL
 - [ ] Explain how stale data is bounded
-- [ ] Mention stampede and hot keys if the traffic is skewed
+- [ ] Plan for stampede and hot keys if the traffic is skewed

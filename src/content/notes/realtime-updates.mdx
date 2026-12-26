@@ -3,10 +3,6 @@ title: "Pushing realtime updates to clients"
 description: "Polling, long polling, server-sent events and WebSockets, and how to fan updates out across many servers."
 order: 8
 group: Patterns
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: realtime updates"
-    url: "https://www.hellointerview.com/learn/system-design/patterns/realtime-updates"
 ---
 
 Some features need the client to learn about changes quickly: chat, notifications, live scores, collaborative editing. Two questions decide the design. How does the update get from the server to the client, and how does it get to the right server in the first place?
@@ -62,7 +58,7 @@ When updates are rare, when a few seconds of delay is fine, or when the client e
 - No resume mechanism, so a dropped connection loses data silently.
 - Not planning for reconnect storms.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] State the latency requirement and pick the simplest transport that meets it
 - [ ] Explain how events find the right server

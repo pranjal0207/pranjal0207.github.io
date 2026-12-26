@@ -3,13 +3,9 @@ title: "Which technology when: a short selection sheet"
 description: "Common building blocks, what each is good at, and the situations where it is the wrong tool."
 order: 11
 group: Technology
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: key technologies"
-    url: "https://www.hellointerview.com/learn/system-design/in-a-hurry/key-technologies"
 ---
 
-In an interview you rarely need product details. You need to say what kind of component you want, why, and what it costs. Name a product to be concrete, but justify it by its properties. The summary below is general and simplified; check current documentation before relying on any specific limit or default.
+Product details matter less than being able to say what kind of component you want, why, and what it costs. Name a product to be concrete, but justify it by its properties. The summary below is general and simplified; check current documentation before relying on any specific limit or default.
 
 ## Quick comparison
 
@@ -40,7 +36,7 @@ In an interview you rarely need product details. You need to say what kind of co
 
 **Object storage** gives large-scale durability at low cost per byte, and strong read-after-write behaviour on many modern services, though you should confirm for the one you use.
 
-## How to talk about a choice
+## How to make a choice
 
 1. State the access pattern first: lookups by key, range scans, search, aggregation, streaming.
 2. State the consistency and durability needs.
@@ -56,7 +52,7 @@ In an interview you rarely need product details. You need to say what kind of co
 - Saying a store is "fast" or "scalable" without saying for which operations.
 - Adding many components when a relational database and a cache would do.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] Access pattern named before technology
 - [ ] One sentence on why a relational database is or is not enough

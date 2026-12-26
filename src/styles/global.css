@@ -6,24 +6,24 @@
   :root {
     color-scheme: light;
     /* https://tailwindcss.com/docs/customizing-colors#using-css-variables */
-    --theme-bg: #f6f6f4;
-    --theme-text: #222222;
-    --theme-accent: #0b6b5e;
+    --theme-bg: #fbfaf8;
+    --theme-text: #1f1e1c;
+    --theme-accent: #7a5618;
     --theme-accent-2: #5f5f5f;
-    --theme-surface: #e6e6e6;
-    --theme-quote: #0b6b5e;
-    --theme-highlight: #0b6b5e;
+    --theme-surface: #f1efea;
+    --theme-quote: #7a5618;
+    --theme-highlight: #7a5618;
   }
 
   :root.dark {
     color-scheme: dark;
-    --theme-bg: #1d1d1d;
-    --theme-text: #ededed;
-    --theme-accent: #93e1d4;
+    --theme-bg: #151619;
+    --theme-text: #e8e6e1;
+    --theme-accent: #d8b77a;
     --theme-accent-2: #9a9a9a;
-    --theme-surface: #2f2f2f;
-    --theme-quote: #93e1d4;
-    --theme-highlight: #93e1d4;
+    --theme-surface: #1f2126;
+    --theme-quote: #d8b77a;
+    --theme-highlight: #d8b77a;
   }
 
   html {
@@ -31,16 +31,15 @@
   }
 
   html body {
-    @apply mx-auto flex min-h-screen max-w-6xl flex-col px-4 pt-4 md:pt-8 font-mono text-sm font-normal antialiased bg-bgColor text-textColor;
-  } 
-
-  .tag {
-    @apply bg-accent px-1 py-0 text-bgColor font-semibold text-sm;
+    @apply mx-auto flex min-h-screen max-w-4xl flex-col px-5 pt-5 md:pt-10 font-sans text-base font-normal leading-relaxed antialiased bg-bgColor text-textColor;
   }
 
-  .tag:before {
-    content: "#";
-    @apply -mr-2;
+  h1, h2, h3, .site-name {
+    @apply font-serif;
+  }
+
+  .tag {
+    @apply border border-accent-2 px-1.5 text-sm text-accent;
   }
 
   .cody-link {
@@ -62,25 +61,26 @@
     );
   }
 
-  .cody-bg {
-    @apply p-4 bg-surface;
-  }
-
   .cody-copy-code {
     @apply absolute top-2 right-2 bg-accent text-bgColor p-0.5 border border-accent hover:bg-bgColor hover:text-accent transition-all duration-200 text-sm;
   }
 
-  .title:before {
-    content: "#";
-    @apply mr-2 text-accent-2;
-  }
-
   .title {
-    @apply text-2xl font-bold mb-4;
+    @apply text-3xl font-semibold mb-4;
   }
 
   .sub-title {
-    @apply text-base font-bold mb-4 text-accent;
+    @apply text-xl font-semibold mb-4;
+  }
+
+  /* Home page: a quiet label over each block, separated by a hairline. */
+  .home-block {
+    @apply mt-10 border-t pt-6;
+    border-color: color-mix(in srgb, var(--theme-accent-2) 35%, transparent);
+  }
+
+  .home-block > h2 {
+    @apply mb-4 text-xl font-semibold text-accent;
   }
 
   .inline-color {
@@ -88,7 +88,7 @@
   }
 
   hr {
-    @apply border-accent border-dashed my-6;
+    @apply border-accent-2 my-6;
   }
 
   ::selection {

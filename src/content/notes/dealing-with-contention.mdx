@@ -3,10 +3,6 @@ title: "Dealing with contention"
 description: "How to keep concurrent updates correct: transactions, locks, optimistic concurrency, queues, and distributed coordination."
 order: 7
 group: Patterns
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: dealing with contention"
-    url: "https://www.hellointerview.com/learn/system-design/patterns/dealing-with-contention"
 ---
 
 Contention appears when many requests try to change the same thing at once: the last ticket, one account balance, a unique name, a shared counter. The failure is a lost update or an invariant broken, such as selling seat 12A twice. The tools below differ in cost and in how they behave under heavy load.
@@ -50,7 +46,7 @@ If thousands of requests hit one row, locking will serialise them regardless of 
 - Distributed transactions where a unique constraint would do.
 - Not saying what the user sees when they lose the race.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] State the invariant that must not break
 - [ ] Start with the single-database option and say why it is or is not enough

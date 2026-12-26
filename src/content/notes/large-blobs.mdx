@@ -3,10 +3,6 @@ title: "Handling large files and blobs"
 description: "Why large files should bypass your servers, how direct uploads and downloads work, and how to make them resumable."
 order: 10
 group: Patterns
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: large blobs"
-    url: "https://www.hellointerview.com/learn/system-design/patterns/large-blobs"
 ---
 
 Images, video, documents and backups are too big to pass through an application server efficiently, and too big to store in an ordinary database. The usual design keeps the bytes in object storage and keeps only a small record about them in the database.
@@ -65,7 +61,7 @@ Small payloads (a few kilobytes) are simpler stored in the database or a cache. 
 - Treating the upload as complete when the client says so, with no confirmation from storage.
 - Forgetting cleanup of incomplete uploads and orphans.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] Bytes in object storage, metadata in a database
 - [ ] Direct upload with a short-lived signed URL, and the status flow

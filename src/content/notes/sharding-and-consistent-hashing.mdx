@@ -3,12 +3,6 @@ title: "Sharding and consistent hashing"
 description: "How to split data across nodes, how to choose a key, and what consistent hashing does and does not solve."
 order: 4
 group: Core concepts
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: sharding"
-    url: "https://www.hellointerview.com/learn/system-design/core-concepts/sharding"
-  - label: "Hello Interview: consistent hashing"
-    url: "https://www.hellointerview.com/learn/system-design/core-concepts/consistent-hashing"
 ---
 
 Sharding (partitioning) splits a dataset across several nodes so that no single node has to hold or serve all of it. You shard when one node cannot hold the data or cannot handle the write rate. It is not the first tool: read replicas and caching are cheaper and easier. Sharding makes queries, transactions and operations harder.
@@ -68,7 +62,7 @@ When the dataset fits on one node with room to grow, when most load is reads tha
 - Forgetting that a rebalance generates load of its own.
 - Ignoring the cross-shard query that the product needs.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] Justify why one node is not enough, with a number
 - [ ] State the shard key and why it spreads load

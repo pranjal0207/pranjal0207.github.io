@@ -14,14 +14,13 @@ const isActive = href === pathname || href === pathname.replace(/\/$/, '');
 </a>
 
 <style>
-a:before {
-	content: "./";
-	@apply -mr-2 text-accent-2;
-}
 a {
-	@apply text-accent mr-1;
+	@apply text-sm text-textColor underline-offset-4;
 }
 a:hover {
 	text-decoration: underline;
+}
+a.active {
+	@apply text-accent underline;
 }
 </style>

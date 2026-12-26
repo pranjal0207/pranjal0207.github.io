@@ -11,7 +11,7 @@ const resume = NAV_LINKS.find(nav => nav.title === "Resume");
 <header class="group relative mb-8 flex justify-between items-center gap-4" id="main-header">
 	<div class="block">
 		<a
-			class="title whitespace-nowrap" 
+			class="site-name whitespace-nowrap text-xl font-semibold" 
 			href="/"
 			aria-current={url.pathname === "/" ? "page" : false}
 		>{siteConfig.title}</a>
@@ -22,7 +22,7 @@ const resume = NAV_LINKS.find(nav => nav.title === "Resume");
 		id="navigation-menu" 
 		aria-label="main menu"
 		>
-		<div class="space-y-1 px-2 pb-3 pt-2 sm:flex sm:px-0 sm:py-0 sm:space-y-0 sm:space-x-2">
+		<div class="space-y-1 px-2 pb-3 pt-2 sm:flex sm:justify-end sm:gap-4 sm:px-0 sm:py-0 sm:space-y-0">
 			{NAV_LINKS.map(nav => (
 				nav.title === "Resume"? (
 					<Resume class="block py-2 sm:py-0" 
@@ -79,23 +79,6 @@ const resume = NAV_LINKS.find(nav => nav.title === "Resume");
 
 	</div>
 </header>
-
-<style>
-	.title {
-		@apply bg-accent p-1 text-bgColor text-sm;
-	}
-
-	.title:before{
-		content:"[";
-		margin-right: 0;
-		@apply text-bgColor;
-	}
-
-	.title:after {
-		content:"]";
-		@apply text-bgColor;
-	}
-</style>
 
 <script>
 	// src: https://github.com/chrismwilliams/astro-theme-cactus/blob/a85e0e559d3f92b32e73990486c0574b2b733227/src/components/layout/Header.astro

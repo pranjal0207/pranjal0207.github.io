@@ -1,17 +1,16 @@
 ---
 import Layout from '../../layouts/Base.astro';
 import { getCollection } from 'astro:content';
-import { getFormattedDate } from '../../utils/date';
 
 const notes = (await getCollection('notes')).sort((a, b) => a.data.order - b.data.order);
-const groups = ['Framework', 'Core concepts', 'Patterns', 'Technology'] as const;
+const groups = ['Core concepts', 'Patterns', 'Technology'] as const;
 ---
 
-<Layout title="Study notes" description="Personal system design study notes in my own words. Reference material, not project case studies.">
-	<h1 class="title">Study notes</h1>
+<Layout title="Engineering notes" description="Software engineering notes on system design, in my own words. Reference material, not project case studies.">
+	<h1 class="title">Engineering notes</h1>
 
 	<p class="mb-4 sm:mb-8" style="max-width:80ch">
-		These are study notes on system design topics, written in my own words as revision material. They are not project case studies and do not describe systems I built; see <a href="/projects"><u>Projects</u></a> for that.
+		Notes on system design topics, written in my own words. They are not project case studies and do not describe systems I built; see <a href="/projects"><u>Projects</u></a> for that.
 	</p>
 
 	{groups.map((group) => {
@@ -26,7 +25,6 @@ const groups = ['Framework', 'Core concepts', 'Patterns', 'Technology'] as const
 								<a href={`/notes/${note.slug}`}><u>{note.data.title}</u></a>
 							</h3>
 							<p>{note.data.description}</p>
-							<p class="text-sm">Updated {getFormattedDate(note.data.updated)}</p>
 						</li>
 					))}
 				</ul>

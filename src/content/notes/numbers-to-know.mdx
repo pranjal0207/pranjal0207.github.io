@@ -3,13 +3,9 @@ title: "Numbers worth knowing for back-of-envelope estimates"
 description: "Approximate orders of magnitude for latency, storage and throughput, and how to use them to make or reject a design."
 order: 2
 group: Core concepts
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: numbers to know"
-    url: "https://www.hellointerview.com/learn/system-design/core-concepts/numbers-to-know"
 ---
 
-Estimation in an interview is not about precision. It is about finding out whether a design fits on one machine, needs a cache, or needs partitioning. Everything below is an **approximate, widely quoted order of magnitude**. Real hardware, cloud providers and workloads differ, and these figures drift as hardware changes. Treat them as a way to be right within a factor of ten.
+Early capacity estimation is not about precision. It is about finding out whether a design fits on one machine, needs a cache, or needs partitioning. Everything below is an **approximate, widely quoted order of magnitude**. Real hardware, cloud providers and workloads differ, and these figures drift as hardware changes. Treat them as a way to be right within a factor of ten.
 
 ## Latency ladder
 
@@ -66,7 +62,7 @@ The point is the reasoning, and the numbers were chosen for the example.
 - Mixing bits and bytes in bandwidth figures.
 - Treating read and write capacity as the same number.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] Convert daily volume to per-second and state a peak factor
 - [ ] Estimate storage including replication

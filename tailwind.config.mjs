@@ -7,7 +7,9 @@ export default {
 	darkMode: "class",
 	theme: {
 		fontFamily: {
-			'mono': ['Space Mono', 'monospace']
+			sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+			serif: ['"Iowan Old Style"', '"Palatino Linotype"', 'Palatino', '"Book Antiqua"', 'Georgia', 'serif'],
+			mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace']
 		},
 		extend: {
 			colors: {

@@ -3,10 +3,6 @@ title: "CAP and consistency choices"
 description: "What the CAP theorem actually says, the consistency levels you can pick between, and how to decide per feature."
 order: 5
 group: Core concepts
-updated: 2026-12-25
-sources:
-  - label: "Hello Interview: CAP theorem"
-    url: "https://www.hellointerview.com/learn/system-design/core-concepts/cap-theorem"
 ---
 
 ## What CAP says
@@ -60,7 +56,7 @@ If you accept eventual consistency you must also say how conflicts resolve: last
 - Treating "eventual" as "soon". It has no bound unless you measure or enforce one.
 - Choosing strong consistency everywhere and then missing the latency target.
 
-## Checklist for the interview
+## Design review checklist
 
 - [ ] For each key entity, state the cost of a stale read and of a conflicting write
 - [ ] Pick consistency per feature, not per system
