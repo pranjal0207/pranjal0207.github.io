@@ -136,13 +136,14 @@ The pre-registration already plans a check that each probe fails on at least one
 <Evidence
   verified={[
     "On main of the CleanRoom repo (the trace-mutation branch was merged by pull request 1, merge d064c85), ran my own test: /opt/homebrew/bin/python3.11 -m unittest tests.test_trace_mutation. 11 tests pass. System Python 3.9 cannot import trace_log.py because of a str | None annotation. Before the expected_head change the new tests failed, and the table of undetected classes comes from that run.",
-    "After later changes to the audit and probe code, in a local working copy not yet committed: 69 tests passed with Docker running, the end-to-end test excluded, and the 23-fixture acceptance suite matched on macOS.",
+    "After later changes to the audit and probe code, in a local working copy (since merged by pull request 2, 897de3c): 69 tests passed with Docker running, the end-to-end test excluded, and the 23-fixture acceptance suite matched on macOS.",
+    "In GitHub Actions on pull request 2, the verifier job passed on Linux: image build, spec lint, the 23-fixture acceptance matrix, the Gate A demo and the tests.",
     "The README states the claim as cheat-resistant for the tested classes only and lists known gaps."
   ]}
   notRun={[
     "No external evaluation, locked task run, or live model call exists yet; there are no results and no error rates.",
     "No false-positive or false-negative rate has been measured.",
-    "The end-to-end test was not run, and the later local changes have not run in Linux CI.",
+    "The end-to-end test has not passed: its CI job (Gate B) failed on pull request 2.",
     "The trace mutation test used one log of six entries and edits made in place. It did not try a keyed MAC, concurrent writers, or a log on a different filesystem.",
     "The saved-head check is not called by any runner code. Whether the harness should store the head per run, and where, is open.",
     "The proposed mutation score is a design and has not been built or run."

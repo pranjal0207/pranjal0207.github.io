@@ -133,7 +133,7 @@
  },
  "streamcraft-visibility": {
   "title": "Who sees what: caller by moderated state, as the code behaves",
-  "desc": "Table of caller types against an unmoderated and a moderated video for getVideoByID and getThumbnailById, including the unauthenticated caller who sends type moderator in the request body."
+  "desc": "Table of caller types against an unmoderated and a moderated video, as decided by the canView rule."
  },
  "tandem-architecture": {
    "title": "Tandem architecture and trust boundaries",
