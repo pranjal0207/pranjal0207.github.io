@@ -96,8 +96,9 @@ The model's job is to write one function, and it sees the schema, never record v
   verified={[
     "On commit 9e10cf2 with Go 1.27.5: go test -race ./... passes.",
     "go test ./internal/sequencer -run Simulation -sim.seeds=500 passes: 500 schedules of 150 steps, 5,060 program commits, with injected restarts, lost responses, failed writes, late writes and a second writer getting in first.",
+    "In GitHub Actions on main (7239385): go vet, go test -race with DynamoDB Local, the fault simulation (500 schedules in memory, 20 on DynamoDB Local) and the web build pass.",
   ]}
   notRun={[
-    "No real model call. No cloud deployment. The Docker Compose stack and the DynamoDB tests were not run for this page, and the container isolation check was done by hand, not by a test.",
+    "No real model call. No cloud deployment. The Docker Compose stack was not run for this page, and the container isolation check was done by hand, not by a test.",
   ]}
 />
