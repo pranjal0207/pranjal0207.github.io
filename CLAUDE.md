@@ -44,7 +44,7 @@ src/consts.ts -> page or component -> Base.astro -> static HTML
                                   `-> BaseHead.astro -> metadata + global CSS
 ```
 
-The header and footer both consume `NAV_LINKS`. The home page summarizes work and skills; `/work` renders its full array; `/projects` lists the case-study collection plus `ALSO_BUILT`. Browser JavaScript is limited to theme persistence in `ThemeToggle.astro` and mobile-menu state in `Header.astro`.
+The header and footer both consume `NAV_LINKS`. The home page summarizes work and skills; full work history lives only in the linked resume; `/projects` lists the case-study collection plus `ALSO_BUILT`. Browser JavaScript is limited to theme persistence in `ThemeToggle.astro` and mobile-menu state in `Header.astro`.
 
 ## Editing conventions
 
@@ -60,7 +60,7 @@ The header and footer both consume `NAV_LINKS`. The home page summarizes work an
 
 ## Content constraints
 
-- `WORK_EXPERIENCE` IDs become page anchors; keep them unique and stable. Project case studies are addressed by their file slug under `/projects/`.
+- Keep `WORK_EXPERIENCE` IDs unique and stable. Project case studies are addressed by their file slug under `/projects/`.
 - A design idea that is not built must use the `<Proposal>` component (and `<Figure kind="proposed">` for its diagram), so it is labelled in the page. Do not present a proposal as an achievement. Every case study ends with `<Evidence>`; list only what was actually checked.
 - Current work entries use `end: null` and `isPresent: true`; other dates are formatted in UTC by `getFormattedDate` so date-only strings do not shift months across local time zones.
 - Work links use `companyLink`. Keep types, data entries, and consumers aligned.

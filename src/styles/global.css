@@ -36,6 +36,11 @@
 
   h1, h2, h3, .site-name {
     @apply font-serif;
+    text-wrap: balance;
+  }
+
+  p, li, figcaption {
+    text-wrap: pretty;
   }
 
   .tag {
@@ -107,14 +112,6 @@
     @apply transition-opacity duration-700 ease-in opacity-0 duration-700;
   }
 
-  .timeline {
-    border-color: var(--theme-accent);
-  }
-
-  .timeline-text {
-    color: var(--theme-text);
-  }
-
   /* Project case studies */
   .proj-stack {
     @apply text-xs opacity-90;
@@ -125,7 +122,7 @@
   }
 
   .status {
-    @apply inline-block border border-accent px-1.5 text-xs font-semibold;
+    @apply inline-block border border-accent px-1.5 font-sans text-xs font-semibold;
   }
 
   .status-built,
@@ -224,6 +221,15 @@
     @apply list-disc pl-5 space-y-1;
   }
 
+  .project ol {
+    @apply list-decimal pl-5 space-y-1;
+  }
+
+  /* Checklists already have a box, so no bullet as well. */
+  .project .contains-task-list {
+    @apply list-none pl-0;
+  }
+
   .project table {
     @apply border-collapse text-[13px] sm:text-sm;
     width: 100%;
@@ -240,15 +246,16 @@
   }
 
   .project th {
-    @apply bg-bgColor;
+    @apply bg-surface;
   }
 
   .project pre {
-    @apply overflow-x-auto p-3 text-xs bg-bgColor;
+    @apply overflow-x-auto rounded p-3 text-xs bg-surface;
   }
 
   .project :not(pre) > code {
-    @apply bg-bgColor px-1;
+    @apply rounded-sm bg-surface px-1;
+    font-size: 0.875em;
   }
 
   .figure {
@@ -321,8 +328,8 @@
     @apply my-8 border border-accent-2 p-4 text-[13px] bg-surface;
   }
 
-  .evidence-title {
-    @apply mt-0 text-sm font-bold;
+  .project .evidence-title {
+    @apply mt-0 border-0 pt-0 text-base font-bold text-textColor;
   }
 
   .evidence-k {

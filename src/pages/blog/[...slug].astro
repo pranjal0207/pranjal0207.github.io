@@ -13,10 +13,10 @@ const { Content } = await post.render();
 ---
 
 <Layout title={post.data.title} description={post.data.description}>
-	<article>
+	<article class="project">
 		<h1 class="title">{post.data.title}</h1>
 		<p class="mb-4 sm:mb-8">{getFormattedDate(post.data.pubDate)}</p>
-		<div class="space-y-4">
+		<div class="space-y-4 project-prose">
 			<Content />
 		</div>
 		<p class="mt-8"><a href="/blog"><u>← Back to all posts</u></a></p>

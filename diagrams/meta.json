@@ -44,12 +44,12 @@
   "desc": "Browser calls an HTTP gateway on 8080, which dials user, document and collaboration services over gRPC; two services share the docs DynamoDB table; the websocket endpoint is registered but never served."
  },
  "collab-lease-fencing": {
-  "title": "PROPOSED ownership lease with fencing token across a handoff",
-  "desc": "Sequence: node A holds the lease with token 7 and stalls; node B acquires token 8 and commits; A wakes and its commit with token 7 is rejected by a conditional write."
+  "title": "Ownership lease with fencing token across a handoff",
+  "desc": "Sequence: node A holds the lease with token 7 and stalls; node B acquires token 8 and commits; A wakes and its commit with token 7 is rejected by the transaction's lease check."
  },
  "collab-op-pipeline": {
-  "title": "PROPOSED sequenced-operation pipeline with reconnect",
-  "desc": "Sequence: a client sends an operation with a client operation id, the owner transforms it against newer operations and assigns a sequence number; after a disconnect the client resumes from its last acknowledged sequence and resends pending operations, which the owner deduplicates."
+  "title": "Sequenced operations with reconnect",
+  "desc": "Sequence: a client sends an operation with an id and base version, the owner transforms it and commits the next version; after a lost reply the client reconnects from the last version it saw and resends, and the owner finds the id in the log instead of applying it again."
  },
  "collab-sync-race": {
   "title": "Sync path as built, showing the lost update",
@@ -134,5 +134,17 @@
  "streamcraft-visibility": {
   "title": "Who sees what: caller by moderated state, as the code behaves",
   "desc": "Table of caller types against an unmoderated and a moderated video for getVideoByID and getThumbnailById, including the unauthenticated caller who sends type moderator in the request body."
+ },
+ "tandem-architecture": {
+   "title": "Tandem architecture and trust boundaries",
+   "desc": "A browser talks to a gateway over WebSocket. The gateway calls a single-writer sequencer over gRPC with a shared token. The sequencer appends to a DynamoDB Local commit log and sends programs to a QuickJS runner on an internal-only network. A Claude client in the gateway has never been called live."
+ },
+ "tandem-commit-rerun": {
+   "title": "Propose, approve, run again, commit",
+   "desc": "The sequencer runs a proposed program on a snapshot and returns a diff. Another user edits. On approval the sequencer, holding one lock, reads the log, runs the same program on current state and appends only if the diff is identical; otherwise nothing is written and the new diff is shown."
+ },
+ "tandem-retry": {
+   "title": "Retrying a lost or failed append",
+   "desc": "An entry is built at the next sequence number and appended conditionally. On any error the sequencer reads the log and looks for the transaction ID. If found it returns that commit; if not it rebuilds from current state and tries again, three attempts in all."
  }
 }

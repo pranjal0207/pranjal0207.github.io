@@ -1,68 +1,75 @@
 ---
 title: "Caching: where, how, and when it hurts"
-description: "Cache placement, write strategies, eviction, invalidation, and the failure modes that come with caching."
+description: "A cache makes reads cheap by keeping a second copy. The hard part of caching is keeping that copy from lying."
 order: 3
 group: Core concepts
 ---
 
-A cache keeps a copy of data somewhere cheaper to read than its source. It helps when the same data is read many times, when computing or fetching it is expensive, and when slightly stale data is acceptable. It adds a second copy that can disagree with the first, and most caching bugs are about that disagreement.
+## One page, a thousand times a second
 
-## Where caches live
+Picture a shop's product page. Building it takes a few database queries: name, price, stock, reviews. Suppose a popular product is viewed 1,000 times a second and changes a few times a day. The database is doing the same work over and over to produce the same answer.
 
-| Layer | Examples | Notes |
+A **cache** keeps a copy of that answer somewhere cheaper to read, usually in memory. It pays off when the same data is read many times, producing it is costly, and slightly old data is acceptable. The price is that there are now two copies, and they can disagree.
+
+## Look in the cache first
+
+The most common pattern is **cache-aside**:
+
+1. Look for `product:42` in the cache.
+2. If it is there (a **hit**), return it.
+3. If not (a **miss**), read the database, store the result in the cache with an expiry time, and return it.
+
+The fraction of reads that hit is the **hit rate**, and it decides whether the cache is worth having. At 99%, only 10 of those 1,000 reads a second reach the database. At 20%, 800 still do, which is very little return for another moving part.
+
+The expiry time, or **TTL**, limits how long a wrong entry can survive. Even with careful invalidation I would set one, as a safety net.
+
+## The stale price
+
+When the price changes, the obvious fix is to update the database and then delete the cached entry. That is a good default with a gap:
+
+| Step | A page view | A price change | Cache holds | Database holds |
+| --- | --- | --- | --- | --- |
+| 1 | Misses the cache | | nothing | 20 |
+| 2 | Reads price 20 | | nothing | 20 |
+| 3 | | Writes price 25 | nothing | 25 |
+| 4 | | Deletes the cache entry | nothing | 25 |
+| 5 | Stores price 20 | | **20** | 25 |
+
+Both requests did something reasonable, and the cache is wrong until the TTL runs out. The window is small, but at high traffic small windows get hit.
+
+For a price I would not try to make the cache perfect. Give the entry a short TTL for display, say a few seconds, and read the database at checkout, where being wrong costs money.
+
+Version numbers can narrow the gap further: each change writes the new value and the row's version to the cache, which accepts a value only if it is newer, checked in one atomic step. It still fails if the newer entry has been evicted, leaving nothing to compare against.
+
+## Other ways to write
+
+| Strategy | What happens on a write | Trade-off |
 | --- | --- | --- |
-| Client | Browser cache, mobile app | Controlled with HTTP headers; you cannot easily reach into it |
-| CDN or edge | Static assets, cacheable API responses | Good for content shared by many users |
-| In-process | A map inside the application | Fastest, but each instance has its own copy and they drift |
-| Shared cache | A separate cache cluster | One copy for all instances; adds a network hop |
-| Database internals | Buffer pool, query cache | Automatic; not something to rely on for design |
+| Invalidate | Write the database, delete the entry | Simple; next read is slow |
+| Write-through | Update cache and database as one step of the write | Fresher reads; slower writes, and the two updates can still partly fail |
+| Write-behind | Write the cache now, flush to the database later | Very fast writes; data is lost if the cache dies first |
 
-## Read and write strategies
+## When popularity becomes the problem
 
-- **Cache-aside (lazy loading):** the application reads the cache, on a miss reads the database, then fills the cache. Simple and the common default. The cache only holds what is asked for. The first read after a miss is slow.
-- **Read-through:** the cache itself loads from the database on a miss. Same effect, with the loading logic inside the cache layer.
-- **Write-through:** writes go to the cache and the database together. Reads see fresh data, writes are slower.
-- **Write-behind (write-back):** writes go to the cache and are flushed to the database later. Fast writes, but data can be lost if the cache fails before the flush. Use it only when that loss is acceptable.
+- **Stampede.** `product:42` expires, and hundreds of requests miss at once and all query the database. Let one request rebuild the entry while the others wait or get the old value.
+- **Everything expiring together.** Entries filled at the same moment with the same TTL also expire together. Add some randomness to each TTL.
+- **Hot key.** One product is so popular that the cache node holding it is overwhelmed. Keep a short-lived copy inside each application server, or store several copies under different keys.
+- **Empty cache.** After a restart, every read is a miss. If the database cannot survive that, the cache is part of the critical path and must be planned as one.
+- **Missing items.** A product that does not exist never fills the cache, so requests for it always reach the database. Cache "not found" for a short time.
 
-## Eviction and expiry
+## Where the copy can live
 
-When the cache is full it must drop something. Least recently used (LRU) is the usual default. Least frequently used suits stable popularity. Expiry times (TTL) bound how stale an entry can be even when invalidation fails, so setting one is a cheap safety net.
+| Layer | Good for | Watch out for |
+| --- | --- | --- |
+| Browser or app | Assets, a user's own data | Hard to take back once sent |
+| CDN (servers near users) | Content many users share | Never cache a personal response as public |
+| Inside the application | Tiny, very hot data | Each server has its own copy, and they drift |
+| Shared cache server | One copy for all servers | Adds a network hop |
 
-## Invalidation
+## What belongs in the key
 
-There are three honest options:
+The key must include everything the answer depends on. If the page shows a member discount but the key is only `product:42`, the first viewer's price is served to everyone. User group, language and currency all belong in the key when they change the result.
 
-1. Let entries expire. Easy; staleness is bounded by the TTL.
-2. Delete or update the entry when the source changes. Fresher, but you must find every writer, and a race can leave stale data: a reader loads the old value, a writer updates and invalidates, then the reader fills the cache with the old value.
-3. Version the key, for example by including a version number or content hash. Old entries simply stop being used.
+## How wrong, and for how long?
 
-## Failure modes
-
-- **Stampede (thundering herd):** a popular entry expires and many requests hit the database at once. Mitigate with request coalescing (one loader, others wait), jittered TTLs, or refreshing before expiry.
-- **Hot key:** one key gets traffic beyond what one cache node can serve. Replicate the key, add a small in-process layer in front, or split it into several keys.
-- **Cold start:** an empty cache sends all traffic to the database. Plan capacity for that, or warm the cache first.
-- **Negative lookups:** requests for missing keys always miss and always hit the database. Cache the "not found" result briefly.
-- **Stale data after failed invalidation:** another reason to keep TTLs.
-- **Cache as hidden dependency:** if the system cannot survive without the cache, it is no longer a cache but part of the primary path. Decide deliberately.
-
-## When not to cache
-
-- Data that changes on nearly every read.
-- Data that must be strongly consistent, such as account balances shown before a payment.
-- Workloads with little repetition, where the hit rate will be low.
-- When the database is not actually the bottleneck. Measure first.
-
-## Common mistakes
-
-- Caching without a TTL and without a plan for invalidation.
-- Not mentioning the hit rate, which decides whether the cache is worth having.
-- Caching per-user data in a shared key by accident.
-- Forgetting that a write-behind cache is a durability risk.
-
-## Design review checklist
-
-- [ ] Name what is cached, where, and why it is read-heavy
-- [ ] Pick a write strategy and state its failure mode
-- [ ] State eviction policy and TTL
-- [ ] Explain how stale data is bounded
-- [ ] Plan for stampede and hot keys if the traffic is skewed
+Adding a cache is easy. The design work is answering that question for each piece of data. If the answer is "not at all", read from the source. And before caching anything, check that the database is really the slow part; an index is often the cheaper fix.

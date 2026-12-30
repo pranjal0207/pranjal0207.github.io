@@ -1,65 +1,95 @@
 ---
 title: "CAP and consistency choices"
-description: "What the CAP theorem actually says, the consistency levels you can pick between, and how to decide per feature."
+description: "When copies of data cannot talk to each other, something has to give. The choice is made one feature at a time."
 order: 5
 group: Core concepts
 ---
 
+## Three servers, one cut off
+
+A video site keeps copies of its data on three servers: A, B and C. Then the network breaks in a particular way: A and B can still talk to each other, but neither can reach C. All three are running. This is a **network partition**.
+
+Two requests now arrive at C:
+
+1. Someone wants to register the username `sam`.
+2. Someone clicks like on a video.
+
+C cannot know whether `sam` was just taken on A. It has to either refuse, or answer and risk being wrong.
+
 ## What CAP says
 
-When a network partition happens (some nodes cannot talk to others), a replicated system must choose between:
+During a partition, a system with copies must give up one of two things:
 
-- **Consistency:** every read sees the latest successful write (linearizability in the strict sense).
-- **Availability:** every request to a working node gets a non-error response.
+- **Consistency:** every read reflects the latest successful write, as if there were only one copy.
+- **Availability:** every request to a running server gets a successful answer.
 
-Partitions are a fact of networks, so "pick two of three" is misleading. The real statement is: during a partition you give up one of the other two. When there is no partition you can have both, though you still pay in latency.
+It is often summarised as "pick two of three", which is misleading. Networks do fail, so partitions cannot be opted out of. The choice is what to do **when** one happens.
 
-A CP system refuses or delays some requests during a partition to avoid returning stale or conflicting data. An AP system keeps answering, accepts that replicas will diverge, and reconciles later.
+## The username says no, the like says yes
 
-## Beyond CAP: the latency trade
+**The username: refuse.** Two accounts called `sam` would be painful to undo. C can reach only itself, one of three, so it rejects the registration. A and B, being a majority, keep accepting. This behaviour is usually labelled **CP**.
 
-Even without partitions, strong consistency needs coordination between replicas, which costs round trips. Weaker consistency lets a nearby replica answer quickly. This is why "consistency versus latency" is a more everyday trade than consistency versus availability.
+**The like: accept.** A count that is a few seconds behind harms nobody. C records the like and shares it when the network heals. This is **AP**.
 
-## Consistency levels, roughly strongest to weakest
+Same system, same outage, opposite choices.
 
-| Level | Guarantee | Typical cost |
-| --- | --- | --- |
-| Linearizable | Behaves like one copy; reads see the latest write | Coordination on every operation; higher latency |
-| Sequential or causal | Operations that depend on each other are seen in order | Less coordination; some anomalies remain |
-| Read-your-writes | You see your own updates | Route a user to a fresh replica or track versions |
-| Eventual | Replicas converge if writes stop | Cheapest; readers may see stale or reordered data |
+## Saying yes means merging later
 
-Quorum systems let you tune this: with N replicas, reading R and writing W of them gives overlap (and so a read sees the latest acknowledged write) when R plus W is greater than N. Overlap alone does not make a system linearizable in every edge case, such as concurrent writes or sloppy quorums, so state this carefully.
+Suppose the count was 100, and during the partition A and B took 5 likes while C took 3. "Last write wins" keeps either 105 or 103 and silently throws the rest away. It also relies on server clocks that never agree exactly.
 
-## Deciding per feature
+A better structure keeps **one total per server**, and each server only ever raises its own:
 
-Do not pick one answer for the whole system. Decide for each piece of data what stale or conflicting data would cost.
+| | A's total | B's total | C's total |
+| --- | --- | --- | --- |
+| Before the break | 60 | 30 | 10 |
+| As A and B know it | **63** | **32** | 10 |
+| As C knows it | 60 | 30 | **13** |
+| Merged: larger of each | 63 | 32 | 13 |
 
-- **Needs strong consistency:** money movement, inventory that must not oversell, unique usernames, leader election, locks.
-- **Can be eventually consistent:** like counts, view counts, feeds, recommendations, search indexes, profile photos.
-- **In between:** a user editing a profile who expects to see their own edit immediately (read-your-writes) while others can lag.
+The count is the sum, 108, and nothing is lost. Merging takes the larger value in each column, so merging twice does no harm. Structures built to merge like this are called **CRDTs**. Where values cannot be merged automatically, a system can keep both versions and let the application decide.
 
-## Handling the weak side
+## The everyday price
 
-If you accept eventual consistency you must also say how conflicts resolve: last write wins (simple, can lose data and depends on clocks), merging structures such as counters or sets that combine safely, version vectors that detect conflicts for the application to resolve, or routing all writes for a key through one node.
+Partitions are occasional, but consistency is paid for on every request. To behave like one copy, servers must coordinate before answering, and across regions that means round trips. On a normal day the real trade is **consistency against latency**.
 
-## Failure modes and traps
+## The levels in between
 
-- Claiming a database is "CA". Distributed systems over a network cannot opt out of partitions.
-- Assuming a strongly consistent store gives you strong consistency end to end. A cache, a replica read or a message queue in the path can reintroduce staleness.
-- Using last-write-wins with unsynchronised clocks and calling it safe.
-- Forgetting that a CP system during a partition may be unavailable to the minority side, and deciding whether that is acceptable.
+| Level | What it promises |
+| --- | --- |
+| Linearizable | Behaves like one copy, in real time |
+| Sequential | Everyone sees one order, keeping each client's own order, possibly late |
+| Causal | Cause is seen before effect |
+| Read your writes | I always see my own changes |
+| Eventual | Copies agree at some point after writes stop |
 
-## Common mistakes
+The top three are easiest to tell apart with one scene. Asha posts P. Ben posts an unrelated Q. Cara reads P and replies R.
 
-- Reciting the theorem without applying it to a feature.
-- Treating "eventual" as "soon". It has no bound unless you measure or enforce one.
-- Choosing strong consistency everywhere and then missing the latency target.
+| Can this happen? | Linearizable | Sequential | Causal |
+| --- | --- | --- | --- |
+| P has finished, but someone's later read misses it | no | yes | yes |
+| Dan sees P then Q, Eve sees Q then P | no | no | yes |
+| Someone sees the reply R without P | no | no | no |
 
-## Design review checklist
+"Read your writes" fixes a common complaint: I change my picture, refresh and see the old one. "Eventual" does not mean "soon". It sets no time limit, so if seconds matter, measure the delay.
 
-- [ ] For each key entity, state the cost of a stale read and of a conflicting write
-- [ ] Pick consistency per feature, not per system
-- [ ] Say what happens on the minority side of a partition
-- [ ] State the conflict resolution rule if you allow divergence
-- [ ] Check that caches and replicas in the read path respect the choice
+## Quorums: overlap on purpose
+
+Take the three servers again, healthy this time. A write waits for two of them to confirm (W = 2), and a read asks two (R = 2).
+
+| Step | A | B | C |
+| --- | --- | --- | --- |
+| Before | v7 | v7 | v7 |
+| Write confirmed by A and B | v8 | v8 | v7 |
+| Read asks B and C | | v8 | v7 |
+
+Any two servers you read must include one of the two that were written, because 2 + 2 is more than 3. In general that holds when **R + W is greater than N**. The reader picks the newer value by its version number.
+
+This helps a great deal, but it is not by itself linearizability. Two writes at the same moment can collide. And some systems, during a failure, let a **stand-in server** that does not normally hold the data accept a write to pass on later. A read of the usual three can then miss it.
+
+## Watch the whole path
+
+A strongly consistent database does not make an application consistent. Put a cache or a lagging replica in front of it and users see stale data again.
+
+## What I took away
+
+The question is not whether a database is CP or AP. It is: **for this piece of data, which is worse, a wrong answer or no answer?** For money, stock and usernames, no answer is better. For likes, views and feeds, a slightly old answer is better. Most applications contain both.

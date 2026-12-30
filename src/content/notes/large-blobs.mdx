@@ -1,70 +1,82 @@
 ---
 title: "Handling large files and blobs"
-description: "Why large files should bypass your servers, how direct uploads and downloads work, and how to make them resumable."
+description: "Why a big upload should go straight to storage, and how to survive it failing at 90%."
 order: 10
 group: Patterns
 ---
 
-Images, video, documents and backups are too big to pass through an application server efficiently, and too big to store in an ordinary database. The usual design keeps the bytes in object storage and keeps only a small record about them in the database.
+## A 2 GB upload
 
-## The basic split
+Someone uploads a 2 GB video. The simple design sends it to the application server, which passes it on to be stored. That server is tied up for minutes relaying bytes it does nothing with, and a few such uploads can use up its bandwidth. If the connection drops at 90%, the user starts again from zero.
 
-- **Object storage** holds the bytes. It is built for large, immutable objects, scales out, and is cheap per gigabyte. It is not meant for in-place edits or low-latency random small writes.
-- **A database row** holds metadata: owner, name, size, content type, status, and the storage key.
-- **A CDN** in front of storage serves popular downloads from the edge.
+## Bytes here, facts there
 
-## Uploads
+- **Object storage** holds the bytes. It is built for large objects that are written once and read many times, and is cheap per gigabyte.
+- **The database** holds a small row: owner, name, size, type, status and the object's key.
 
-Proxying the file through your own servers wastes their bandwidth and memory and makes them part of every transfer. Instead use a **presigned URL**, a time-limited address that lets the client write one specific object straight to storage.
+The application decides **who may do what**, and storage does the heavy lifting.
 
-1. Client asks your API to start an upload, sending name, size and type.
-2. API checks authorisation and limits, creates a metadata row with status pending, and returns a presigned URL.
-3. Client uploads directly to storage.
-4. Storage notifies your system (an event) or the client confirms; the row becomes ready.
+## Let the client talk to storage
 
-Safeguards: keep the expiry short, bind the URL to one key, enforce a maximum size, and do not trust the client's claimed type. Scan or validate content before treating it as safe, especially if it will be served to other users.
+Storage services can issue a **presigned URL**: a temporary link that permits an upload to one key without handing out credentials.
 
-## Large and unreliable transfers
+```text
+client -> API      "video.mp4, 2 GB"
+API                row: pending
+API    -> client   presigned URL
+client -> storage  the bytes
+storage-> API      "object created"
+API                row: uploaded
+API                copy to private key
+API                row: scanning
+API                row: ready/rejected
+```
 
-For big files, use **multipart or chunked upload**: split the file into parts, upload them in parallel, retry only failed parts, then ask storage to assemble them. This gives resumability, since the client records which parts succeeded and continues after a drop. Plan for abandoned uploads: expire incomplete parts with a lifecycle rule so they do not accrue cost.
+Only `ready` files are served. The status changes on evidence from storage, never because the client says it finished: clients crash, lie and lose connections.
 
-A checksum per part and for the whole file lets you detect corruption.
+Do not trust the declared size or type either. On Amazon S3, a presigned `PUT` link cannot express "at most this many bytes", while a presigned `POST` policy can. Either way, check what actually arrived.
 
-## Downloads
+## The link still works after the check
 
-Use signed, expiring URLs for private files, and a CDN for public or popular ones. Support range requests so players and resumed downloads can fetch only part of an object. Cache by content version, so a changed file gets a new key rather than needing invalidation.
+A presigned URL is not used up by one upload. Until it expires, it can be used again, and a second upload to the same key **overwrites** the first. Someone could upload a harmless video, wait for it to pass the scan, then replace it.
 
-## Processing
+So the first thing the server does is copy the object to a key the client cannot write. It then checks and scans **that copy**, and serves only that. Once a row has moved past `uploaded`, later storage events for it are ignored, so a second upload cannot replace the checked copy. Copying after the scan would leave the same gap, just smaller. With bucket versioning on, an alternative is to note the version ID and scan and serve exactly that version.
 
-Derived forms (thumbnails, transcoded video, text extraction) are slow, so run them asynchronously after the upload completes (see the multi-step note). Store the outputs as new objects and record their status. Make processing idempotent because the event that triggers it can be delivered twice.
+## The drop at 90%
 
-## Syncing and deduplication
+**Multipart upload** cuts the file into parts, say twenty parts of 100 MB. Each gets its own presigned link and is uploaded separately, several at a time. At the end, storage is told to assemble them.
 
-For a file-sync product, splitting files into chunks identified by a hash lets you upload only changed chunks and store identical chunks once. The costs are metadata growth, a more complex consistency story between chunk lists and files, and privacy questions around cross-user deduplication.
+If the connection drops after eighteen parts, the client sends two parts, not twenty. A checksum per part confirms that each arrived intact.
 
-## Failure modes
+The price is bookkeeping: the client tracks which parts succeeded, and abandoned parts stay in storage, costing money. A lifecycle rule that deletes unfinished uploads after a few days handles that.
 
-- Metadata says ready but the object is missing, or the object exists with no metadata row (orphan). Run reconciliation and lifecycle cleanup.
-- Presigned URLs leaked in logs or shared links. Keep expiries short.
-- A single large file saturating a client's connection or your egress budget.
-- Hot objects: a viral file hitting one storage prefix or one origin. A CDN absorbs most of this.
-- Deleting a file while a derived copy or a cached URL still exists.
+## Getting it back out
 
-## When not to do this
+- A **CDN** keeps popular files on servers near viewers, so a viral video does not hit storage every time.
+- **Signed URLs** that expire protect private files. Anyone holding the link can use it until then, so keep the lifetime short and the link out of logs.
+- **Range requests** fetch part of a file, which lets a player skip ahead and a download resume.
+- **A new key for a new version** avoids having to purge old copies from caches.
 
-Small payloads (a few kilobytes) are simpler stored in the database or a cache. Data that needs frequent partial updates or transactional edits is not a good fit for immutable objects.
+[<u>StreamCraft</u>](/projects/streamcraft), a small-team video-sharing prototype whose code I reviewed, signs URLs for playback but still streams uploads through its API server. Direct multipart upload is what I proposed there; it is not built.
 
-## Common mistakes
+## After the upload
 
-- Streaming uploads through the API tier.
-- No resumable upload for large files.
-- Treating the upload as complete when the client says so, with no confirmation from storage.
-- Forgetting cleanup of incomplete uploads and orphans.
+Thumbnails and transcoding are slow, so they run in the background, as in the [<u>multi-step note</u>](/notes/multi-step-and-long-running-work). Storage events can arrive more than once, so processing must be safe to repeat.
 
-## Design review checklist
+## When the two records disagree
 
-- [ ] Bytes in object storage, metadata in a database
-- [ ] Direct upload with a short-lived signed URL, and the status flow
-- [ ] Chunking and resume for large files
-- [ ] CDN and range requests for downloads
-- [ ] Asynchronous processing and cleanup of orphans
+The database and storage are updated separately, so they can drift apart:
+
+| Drift | How it happens | Repair |
+| --- | --- | --- |
+| Row says ready, object is gone | A delete removed the file but not the row | Periodic check that compares the two |
+| Object exists with no row | A delete removed the row but not the file | Delete orphans after a grace period |
+| Row pending for days | The user gave up | Expire old pending rows |
+
+## Small files need none of this
+
+A few kilobytes can live in the database. Data that is edited in place often does not suit objects that are replaced whole.
+
+## Two paths
+
+Keep the bytes and the decisions on separate paths. The server authorises and records; the client talks to storage. Then, because two systems now describe one file, plan for the moments when they disagree, including the moment after the server thinks it has finished checking.

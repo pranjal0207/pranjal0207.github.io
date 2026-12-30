@@ -2,9 +2,8 @@
 interface Props {
   what: string;
   did: string;
-  unproven: string;
 }
-const { what, did, unproven } = Astro.props;
+const { what, did } = Astro.props;
 ---
 <aside class="my-4 border border-accent p-4" style="max-width:80ch" aria-labelledby="in-short">
   <p id="in-short" class="font-bold">In 60 seconds</p>
@@ -13,7 +12,5 @@ const { what, did, unproven } = Astro.props;
     <dd>{what}</dd>
     <dt class="mt-2 font-bold text-accent">What I did</dt>
     <dd>{did}</dd>
-    <dt class="mt-2 font-bold text-accent">What is not proven</dt>
-    <dd>{unproven}</dd>
   </dl>
 </aside>

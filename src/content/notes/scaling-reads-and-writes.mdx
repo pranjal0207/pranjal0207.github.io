@@ -1,60 +1,67 @@
 ---
 title: "Scaling reads and scaling writes"
-description: "Two different problems with different tools: replicas and caches for reads; partitioning, batching and queues for writes."
+description: "Reads can be copied and writes have to be divided. Following one page as it grows shows why the tools differ."
 order: 6
 group: Patterns
 ---
 
-Reads and writes scale differently. Reads can be copied; a write has to land in one authoritative place first. Diagnose which one is the bottleneck before choosing a tool.
+## "The database is slow"
 
-## Scaling reads
+Picture a video page: title, description, comments and a view count. It runs happily on one database until a lot of people arrive. "The database is slow" now hides two different problems. **Reads** can be served from copies. A **write** has to reach the one place that owns the data. So the first job is finding out which side is struggling.
 
-Work from cheapest to most expensive.
+## Reads: make copies
 
-1. **Fix the query.** Add or correct an index, avoid scanning, avoid fetching more columns or rows than needed. Many "scaling problems" end here.
-2. **Read replicas.** Send reads to copies of the primary. Replication is usually asynchronous, so replicas lag. A user who just wrote may not see their write on a replica. Mitigate by reading from the primary right after a write or by tracking versions.
-3. **Caching.** Keep hot results in memory (see the caching note). Best when reads repeat and staleness is tolerable.
-4. **Precompute or denormalise.** Store the answer to the expensive query, such as a materialised timeline or counter, and update it on write. This moves cost from read to write, which is a good trade when reads far outnumber writes.
-5. **CDN.** For content shared across users, serve it from the edge.
-6. **Partition.** If the data itself no longer fits, shard it (see the sharding note).
+I would try these in order, stopping when the page is fast enough.
 
-Failure modes: replica lag, cache stampedes, precomputed data drifting from the source, and fan-out on write for users with huge follower counts (a hybrid is common: precompute for normal accounts, compute on read for very large ones).
+1. **Fix the query.** Loading comments without an index on `(video_id, created_at)` means scanning the whole comments table. Adding it may end the problem.
+2. **Add read replicas.** The **primary** takes writes and streams them to replicas, which serve reads.
+3. **Cache the result.** Keep the assembled page data in memory ([<u>caching note</u>](/notes/caching)).
+4. **Precompute.** Store the comment count on the video row and update it in the same transaction that adds a comment.
+5. **Use a CDN.** Thumbnails and video files are the same for everyone, so serve them from servers near the viewer.
 
-## Scaling writes
+These steps do not all charge the same price. An index and a precomputed count stay exact; writes pay for them with extra work. Replicas, caches and CDNs can serve something old. Replicas are the clearest example, because replication usually happens after the write is confirmed:
 
-Writes are harder because each must be durable and ordered where it matters.
+```text
+I post a comment  -> primary saves it
+I reload the page -> replica is behind
+                  -> no comment there,
+                     so I post it again
+```
 
-1. **Reduce the write count.** Batch small writes, coalesce updates to the same row, and drop writes that add no information.
-2. **Partition.** Spread writes across shards by a key with even distribution. Watch for hot keys.
-3. **Buffer with a queue.** Accept writes into a durable log or queue and apply them at a rate the store can handle. This smooths bursts. The cost is delay and complexity: the client may get an acknowledgement before the data is visible, and you need a plan for a full queue.
-4. **Choose a store built for writes.** Log-structured stores turn random writes into sequential ones and handle high ingest well, at some cost in read patterns and consistency options.
-5. **Shed load.** When the system is saturated, reject or defer low-priority work deliberately instead of failing everything.
+The usual fix is to send a user's reads to the primary for a short while after they write something.
 
-## Two cases worth knowing
+## A viral video and one busy row
 
-- **Bursts:** a flash event may exceed capacity for seconds. A queue absorbs the burst if you can tolerate delay. A rate limiter or a waiting room protects the rest if you cannot.
-- **Hot key writes:** many writers updating one counter or row. Split the counter into several sub-counters and sum on read, or aggregate in memory and flush periodically. This trades exactness at any instant for throughput.
+Suppose 2,000 views a second, each running `views = views + 1` on the same row. Updates to one row happen one at a time, so they queue behind each other. Replicas do not help, since they only copy what the primary has already done.
 
-## Comparing the two
+The answer is to **write less**. Each application server counts views in memory and writes its total once a second. With 10 servers, 2,000 updates a second become 10, each adding about 200.
+
+If a server crashes, up to a second of its counts are lost, which is fine for views and unacceptable for payments. That solves the view counter, so there is no reason to build anything bigger for it.
+
+## Comments cannot be combined
+
+Every comment has to be kept, so batching cannot turn thousands into ten. Suppose the database can save 5,000 comments a second, and a premiere brings 8,000 a second for one minute.
+
+**Absorb the burst with a queue.** Accept comments onto a durable queue and let workers save them at 5,000 a second. The excess 3,000 a second builds a backlog of 180,000. When traffic falls to 2,000 a second, the spare 3,000 clears it in another minute.
+
+At this rate the exact count on the video row has to go too: batch it like the views.
+
+The user is told "accepted" before the comment is visible, so the page should show their own comment straight away.
+
+**Divide the data when the load stays high.** A queue only moves work to later. If 8,000 a second is the new normal, the backlog never drains. Split comments across machines by video id ([<u>sharding note</u>](/notes/sharding-and-consistent-hashing)). If one video alone is too much for a machine, split its comments further by adding a bucket number to the key, and merge the buckets when reading.
+
+**When it is still too much,** turn work away on purpose. Dropping a recommendation update is better than dropping a purchase.
+
+## Side by side
 
 | | Reads | Writes |
 | --- | --- | --- |
-| Basic tool | Copy the data | Divide the data |
-| Main risk | Stale data | Lost, delayed or contended writes |
-| Cheap first step | Index and cache | Batch and coalesce |
-| Expensive last step | Sharding | Sharding plus queues |
+| Basic move | Copy the data | Divide the data |
+| What can go wrong | Stale answers | Delayed, lost or colliding updates |
+| Cheap first step | Index and cache | Batch and combine |
 
-## Common mistakes
+## What each fix costs
 
-- Reaching for sharding before replicas and caching, or before fixing a bad query.
-- Adding a queue and forgetting backpressure, ordering and what the user sees.
-- Treating replicas as free: they do not help write throughput at all, and each adds replication load to the primary.
-- Ignoring the read-after-write expectation.
+It is tempting to reach for the biggest tool first. Sharding a database whose real problem is a missing index adds months of complexity and leaves the slow query slow, now on several machines.
 
-## Design review checklist
-
-- [ ] State the read-to-write ratio and the peak rates
-- [ ] Say which side is the bottleneck, with a number
-- [ ] Apply the cheapest remedy first and say why it may not be enough
-- [ ] Describe the staleness or delay the remedy introduces
-- [ ] Name the hot-key case and its mitigation
+Every remedy moves the cost somewhere. A replica or cache moves it to freshness. An index or a precomputed value moves it to write time. A queue moves it to delay. So the question is not only "what makes this faster?" but "**what can this feature afford to give up?**"

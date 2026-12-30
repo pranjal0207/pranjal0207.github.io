@@ -1,67 +1,86 @@
 ---
 title: "Multi-step processes and long-running tasks"
-description: "Queues, workers, sagas and workflow engines: how to run work that is slow, has several steps, or must survive failure."
+description: "One order, one crash at the worst moment: queues, retries, idempotency and undoing work."
 order: 9
 group: Patterns
 ---
 
-Some requests cannot finish inside a normal request-response cycle: video transcoding, report generation, an order that touches payment, inventory and shipping. Two related problems appear. The work is slow, so the caller should not wait. And the work has several steps, so a failure in the middle must leave things in a known state.
+## One click, four jobs
 
-## Slow work: accept, queue, process, report
+Placing an order means reserving stock, charging a card, booking a courier and sending an email. Doing all of that while the browser waits causes two kinds of trouble. It is **slow**, and if the server crashes halfway, the customer may be charged for an order that is never shipped.
 
-1. The API validates the request, records a job with an id and status, puts a message on a queue, and returns the id at once.
-2. Workers take messages, do the work and update the status.
-3. The client polls the status, receives a push notification, or is called back on a webhook.
+## Answer first, work later
 
-Benefits: the API stays fast, workers scale separately, and bursts are absorbed by the queue.
+1. The API saves the order as `pending` and puts a job on a queue.
+2. It replies at once with the order id.
+3. A **worker** picks up the job, does the steps and updates the status.
+4. The customer's screen checks the status, or is notified.
 
-## Delivery guarantees and idempotency
+The API stays fast, a burst of orders waits in the queue, and workers can be added separately.
 
-Most queues deliver a message at least once: if a worker crashes after finishing but before acknowledging, the message comes again. "Exactly once" end to end is not something a queue alone provides. The practical answer is **idempotent handlers**: processing the same job twice has the same effect as once. Techniques include an idempotency key checked against a stored record, conditional writes, and natural keys (set the status to done rather than add one).
+## The worker that died mid-job
 
-Also decide:
+A queue does not delete a message the moment a worker takes it:
 
-- **Visibility timeout or lease:** how long a worker may hold a message before it reappears. Too short causes duplicate work, too long delays recovery.
-- **Retries:** use backoff with a maximum count, so a permanently failing job does not loop forever.
-- **Dead-letter queue:** park poison messages for inspection.
-- **Ordering:** most queues order only loosely. If order matters per entity, partition by that entity's key, as in a partitioned log.
-- **Backpressure:** a queue that grows without bound is a delayed outage. Monitor depth and age of the oldest message, and decide when to reject new work.
+1. The worker **takes** the message.
+2. The queue **hides** it from other workers.
+3. When the work is done, the worker **acknowledges** it, and the queue deletes it.
+4. With no acknowledgement in time, the message **reappears** for another worker.
 
-## Several steps: sagas and orchestration
+So picture a worker that charges the card and dies before acknowledging:
 
-When a business operation spans services, you cannot wrap it in one database transaction. Two styles are common:
+```text
+worker 1: charge card -> crash
+worker 2: charge card -> paid twice
+```
 
-| Style | How it works | Strength | Weakness |
-| --- | --- | --- | --- |
-| Choreography | Each service reacts to events from the others | Loose coupling, no central component | The whole flow is hard to see and debug |
-| Orchestration | A coordinator calls each step and tracks state | Clear flow and one place for retries | The coordinator is another thing to run and keep correct |
+The queue cannot know whether the work happened. Most queues therefore promise delivery **at least once**, and duplicates are normal. A handler that assumes each job arrives exactly once will sooner or later charge someone twice.
 
-Either way, each step needs a **compensating action** for when a later step fails (refund the payment, release the stock). Compensations must also be idempotent, and some steps cannot be undone (an email sent), which should come last or be treated specially.
+## Make repeating harmless
 
-## Workflow engines
+A step is **idempotent** when doing it twice has the same effect as doing it once. For payments, send the provider an idempotency key that names this attempt, such as `order-981-attempt-1`. Save the key on the order **before** calling the provider, so that whoever retries uses the same one.
 
-A durable workflow engine stores the progress of each workflow, so after a crash it resumes where it left off, and it handles timers, retries and waiting for external events for you. This is attractive when flows are long (hours or days), have many steps, or need reliable human or timer steps. The costs are an extra system to operate, a programming model with rules (for example, workflow code often has to be deterministic), and the temptation to put heavy work inside the coordination logic. A plain queue and a status table is enough for a single slow step.
+A provider that supports these keys recognises the repeat and returns the first result instead of charging again. A genuinely new attempt, say with another card after a decline, gets a new key. Providers remember keys only for a limited time, so retries must happen within it.
 
-## Keeping state and messages consistent
+My [<u>Tandem</u>](/projects/tandem) prototype applies the same idea to saving data: every write has a transaction ID, and the log is read before a retry.
 
-A common bug is updating a database and then publishing a message, with a crash between the two. One fix is the **outbox pattern**: write the message to a table in the same transaction as the data change, and have a separate process publish from the table. This gives at-least-once publishing, so consumers must still be idempotent.
+## Order the steps so they can be undone
 
-## When it is the wrong choice
+The steps live in different services, so no single database transaction covers them. If the courier cannot take the parcel, earlier steps must be undone on purpose. This chain of steps and undos is a **saga**.
 
-When the work is fast enough to do inline, when the user needs the result immediately and cannot wait, or when the added states (queued, running, failed) cost more complexity than they save.
+"Charge the card" is better split in two: **authorise** (set the money aside) early, and **capture** (take it) late.
 
-## Common mistakes
+| Step | How to undo it |
+| --- | --- |
+| Reserve stock | Release it |
+| Authorise card | Void the authorisation |
+| Book courier | Cancel the booking |
+| Capture payment | Refund |
+| Send confirmation email | Nothing: it cannot be unsent |
 
-- Assuming exactly-once delivery.
-- No retry limit and no dead-letter handling.
-- Compensations that are missing or not idempotent.
-- Publishing a message and writing the database as two unrelated steps.
-- Not telling the user what state their request is in.
+A failed email is simply retried. Cheap, reversible steps go first and irreversible ones last. A failed courier booking now voids an authorisation, and the customer is never charged. Undo steps are retried too, so they must also be idempotent. Between steps, others can see a half-finished order, and its status should say so honestly.
 
-## Design review checklist
+**Who directs the saga?** With **choreography**, each service reacts to the previous one's events: loosely connected, but nobody holds the whole picture. With **orchestration**, one coordinator calls each step and records progress: easier to follow, at the cost of running the coordinator.
 
-- [ ] Say why the work cannot be synchronous
-- [ ] Show the job record and status values
-- [ ] State the delivery guarantee and how handlers are idempotent
-- [ ] Describe retries, dead letters and backpressure
-- [ ] For multi-step flows, give the compensation for each step
+## The message that never got sent
+
+Saving the order and publishing the job are two separate actions. Crash between them and the order sits in `pending` for ever.
+
+The **outbox pattern** closes the gap: write the order and a "please publish this" row in the same transaction. A separate process reads those rows and publishes them. It may publish one twice, which idempotent handlers already cope with.
+
+## Settings that decide how failure looks
+
+| Setting | Question it answers |
+| --- | --- |
+| Visibility timeout | How long is a taken message hidden? |
+| Retry limit with backoff | How often, and how far apart, do we retry? |
+| Dead-letter queue | Where does a job go that always fails? |
+| Queue age alert | Are workers keeping up? |
+
+A timeout shorter than the job runs it twice while the first copy is still working. A very long one delays recovery after a crash.
+
+For long flows with many steps, timers ("cancel if unpaid after an hour") or human approval, a **workflow engine** records progress and resumes after a crash. It is another system to run, with its own programming rules. For one slow step, a queue and a status column are enough.
+
+## Assume it stops between any two lines
+
+For each step I ask two questions: **what if this runs twice?** and **what if we stop right after it?** Idempotency answers the first. A recorded status, retries and undo steps answer the second.

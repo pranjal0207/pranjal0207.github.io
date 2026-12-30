@@ -1,4 +1,6 @@
 ---
+import { NAV_LINKS } from '../consts';
+const resume = NAV_LINKS.find((l) => l.title === 'Resume')!;
 import Layout from '../layouts/Base.astro';
 ---
 
@@ -37,7 +39,7 @@ import Layout from '../layouts/Base.astro';
 	</p>
 	
 	<p class="mb-4 sm:mb-8">
-		Interested in my professional journey? Explore my <a href="/work" class="text-accent"><u>work experience</u></a> across dynamic roles from startups to major tech leaders.
+		Interested in my professional journey? Explore my <a href={resume.path} class="text-accent" target="_blank" rel="noopener noreferrer"><u>work experience</u></a> across dynamic roles from startups to major tech leaders.
 	</p>
 </Layout>
 

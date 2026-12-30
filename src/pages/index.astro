@@ -34,9 +34,9 @@ const contacts = [
 	<section class="home-block">
 		<h2>Experience</h2>
 		<ul class="space-y-2">
-			{WORK_EXPERIENCE.map(({ id, company, position, start, end, isPresent }) => (
+			{WORK_EXPERIENCE.map(({ company, position, start, end, isPresent }) => (
 				<li class="flex flex-col sm:flex-row sm:justify-between sm:gap-4">
-					<span><a class="underline underline-offset-4" href={`/work/#${id}`}>{company}</a>, {position}</span>
+					<span><strong>{company}</strong>, {position}</span>
 					<span class="text-sm text-accent-2 sm:whitespace-nowrap">{getFormattedDate(start)} - {isPresent ? 'Present' : end && getFormattedDate(end)}</span>
 				</li>
 			))}

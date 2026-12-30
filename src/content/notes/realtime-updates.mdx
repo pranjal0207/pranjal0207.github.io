@@ -1,67 +1,87 @@
 ---
 title: "Pushing realtime updates to clients"
-description: "Polling, long polling, server-sent events and WebSockets, and how to fan updates out across many servers."
+description: "Getting a message to a waiting browser is the easy half. Finding the right server, and recovering after a disconnect, is the rest."
 order: 8
 group: Patterns
 ---
 
-Some features need the client to learn about changes quickly: chat, notifications, live scores, collaborative editing. Two questions decide the design. How does the update get from the server to the client, and how does it get to the right server in the first place?
+## Asha sends Ben a message
 
-## Client to server delivery options
+Ben's app should show it now, without a refresh. But in ordinary HTTP the client asks and the server answers; the server cannot start the conversation. Something has to keep Ben within reach.
 
-| Option | How it works | Fits | Costs |
+## Four ways to reach Ben
+
+| Option | How it works | Good for | Cost |
 | --- | --- | --- | --- |
-| Short polling | Client asks on a timer | Slow-changing data, simple clients | Wasted requests; latency up to the interval |
-| Long polling | Server holds the request until there is news or a timeout | Moderate update rates, restrictive networks | Reconnect on every event; many open requests |
-| Server-sent events | One-way stream over HTTP from server to client | Notifications, feeds, progress | Server to client only; per-connection state |
-| WebSockets | Persistent two-way connection | Chat, games, collaboration | Stateful connections; load balancing and scaling are harder |
+| Short polling | Ben asks "anything new?" every few seconds | Dashboards, slow changes | Mostly empty requests; delay up to the interval |
+| Long polling | The server holds the question open until there is news | Networks that block other options | A new request after every response |
+| Server-sent events | One long HTTP response the server keeps writing to | Notifications, feeds, progress bars | One direction only |
+| WebSockets | A two-way connection that stays open | Chat, games, shared editing | Stateful servers, harder to balance and deploy |
 
-Choose the simplest option that meets the latency need. Polling every few seconds is acceptable for many dashboards and avoids stateful servers entirely.
+Take the simplest one that is fast enough. If a few seconds of delay is fine, polling has a lot going for it, since any server can answer any request. For chat, a WebSocket fits.
 
-## The hard part: many servers
+## Which server has Ben?
 
-With persistent connections, a user is attached to one particular server. When an event occurs, you need to find the servers holding the relevant connections. Typical approaches:
+One server cannot hold every connection, so there are several. Asha's request lands on one, and Ben's connection is open on another:
 
-- **Publish and subscribe:** each connection server subscribes to the topics its users care about on a shared broker. The event is published once and delivered to the servers that subscribed. Simple and scales to many topics. Delivery is usually at most once on a simple pub/sub, so a missed message is lost unless you add something else.
-- **Connection registry:** store which server holds each user, then send directly. More precise, but the registry must stay accurate as connections come and go.
-- **Partition by key:** route all connections for a room or document to the same server, so the event stays local. Efficient, but hot rooms become hot servers.
+```text
+Asha --> server 1 --(1 save)--> database
+             |
+        (2 publish)
+             v
+          broker
+             |
+        (3 deliver)
+             v
+         server 3 --(4 push)--> Ben
+```
 
-## Reliability
+The **broker** is a go-between for publish and subscribe: server 3 subscribes to Ben's conversations, server 1 publishes once, and the broker passes it on. Two alternatives are a **registry** that records which server holds each user, and **routing** everyone in one conversation to the same server, where a busy room makes a busy server.
 
-A connection can drop at any time. Make the client able to resume:
+## Ben walks into a lift
 
-- Give events increasing ids or offsets and let the client ask for everything after the last one it saw.
-- Keep a recent history (a log or table) to serve that catch-up.
-- Make handling idempotent, since an event may arrive twice during a reconnect.
+The connection dies, three messages are sent, and he reconnects. Simple publish and subscribe keeps nothing for absent subscribers, so those three are gone from the broker.
 
-Without that, a realtime channel is only a hint and the client must fall back to fetching state.
+They are not gone from the database, provided the message was saved **before** it was published. The open connection is only the fast path. To recover:
 
-## Scaling and operations
+1. Each message has a sequence number within its conversation.
+2. Ben's app remembers the last one it saw, say 41.
+3. On reconnect it subscribes first, then asks for everything after 41.
+4. It ignores numbers it already has, since a message can now arrive both ways.
 
-- A server can hold a limited number of connections, bounded by memory and file descriptors. Estimate connections per node and the number of nodes.
-- Reconnect storms after a deploy or an outage can overwhelm the system. Use jittered backoff on clients and drain connections gradually.
-- Heartbeats detect dead connections; idle timeouts at load balancers and proxies can silently close them.
-- Fan-out to a very large audience (a live event with millions of viewers) is costly. Consider batching, sampling, or a CDN-style distribution for the broadcast part.
+Receiving 43 after 41 also reveals that 42 should be fetched. If nothing follows a lost message there is no gap to notice, so the app should check the latest number now and then.
 
-## Ordering and consistency
+## Numbers with no holes
 
-Ordering is only guaranteed where you create it, for example per conversation using a sequence number. Across conversations there is no global order unless you pay for one. Say which ordering the feature needs.
+This only works if numbers appear **in order**. If 43 could become visible before 42, Ben's app might skip past 42 for good. An auto-increment id does not promise that. A counter per conversation, updated in the same transaction as the insert, does:
 
-## When realtime is the wrong choice
+```sql
+BEGIN;
+UPDATE conversations
+SET last_seq = last_seq + 1
+WHERE id = 7
+RETURNING last_seq;        -- say 42
+INSERT INTO messages
+ (conversation_id, seq, client_id, body)
+VALUES (7, 42, 'a1f3', 'hi');
+COMMIT;
+```
 
-When updates are rare, when a few seconds of delay is fine, or when the client environment cannot keep connections open. A notification that arrives through the operating system's push service may suit mobile better than a socket held open in the background.
+The update locks the conversation's row until commit, so 43 cannot be handed out before 42 is visible. The price is that messages in one conversation are saved one at a time. Different conversations do not wait for each other.
 
-## Common mistakes
+`client_id` is an id that Asha's app chose for this message. If her send times out and she retries, a unique constraint on it rejects the duplicate. The whole transaction rolls back, counter included, so no hole is left, and the server replies with the number already assigned.
 
-- Using WebSockets by default when polling or server-sent events would work.
-- Ignoring how an event reaches the connection's server.
-- No resume mechanism, so a dropped connection loses data silently.
-- Not planning for reconnect storms.
+My [<u>collaborative editor</u>](/projects/collaborative-editor) prototype applies the log idea: the log is the source of delivery, and each socket receives every version once, in order. It pays for that with extra database reads; pushing changes instead is a proposal there, not built.
 
-## Design review checklist
+## Keeping thousands of connections
 
-- [ ] State the latency requirement and pick the simplest transport that meets it
-- [ ] Explain how events find the right server
-- [ ] Give each event an id and describe catch-up after a disconnect
-- [ ] Estimate connections per node
-- [ ] Say what ordering is guaranteed and where
+- **Heartbeats.** A dead connection can look alive for a long time, and proxies close quiet ones. A small periodic ping finds out.
+- **Reconnect storms.** Restart a server and all its clients return at once. Have each wait a random, growing delay, and drain servers gradually during deploys.
+- **Capacity.** Each connection costs memory, so estimate connections per server and count servers from that.
+- **Huge audiences.** One event for a million viewers means a million sends, so batch updates and fan out through layers of servers.
+
+On phones, an app in the background usually cannot keep a socket open, so the operating system's push service takes over.
+
+## The record and the nudge
+
+The database holds what happened, in order. The realtime channel only tells clients sooner. When every client can rebuild its state from the record, a dropped connection becomes a short delay instead of lost data.

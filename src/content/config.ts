@@ -26,7 +26,7 @@ const projects = defineCollection({
     repo: z.string().url().optional(),
     thumb: z.string().optional(),
     plain: z.string().optional(), // one plain-English sentence
-    inShort: z.object({ what: z.string(), did: z.string(), unproven: z.string() }).optional(),
+    inShort: z.object({ what: z.string(), did: z.string() }).optional(),
     origin: z.string().optional(), // where the code came from
   }),
 });

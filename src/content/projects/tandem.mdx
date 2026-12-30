@@ -1,0 +1,103 @@
+---
+title: "Tandem: commit only what was approved"
+thesis: "Other people keep editing while a bulk change waits for approval, so approval has to bind to the exact changes shown, and the commit has to prove they still hold."
+description: "A shared record table where a bulk change runs as a sandboxed program and commits only if re-running it at commit time gives exactly the changes that were approved."
+finding: "In 500 randomized, fault-injected schedules (5,060 simulated program commits), no commit differed from the diff its approver was shown."
+plain: "A shared, live record table where a bulk change runs as a program, and is saved only if rerunning it at commit gives exactly the changes you approved."
+inShort:
+  what: "A shared record table whose bulk changes are JavaScript programs, run in a sandbox and approved as a diff."
+  did: "I built a single-writer commit sequencer, a sandboxed program runner and a fault-injected simulation of the commit rule."
+status: prototype
+order: 1.5
+stack: ["Go", "gRPC", "Protocol Buffers", "WebSocket", "DynamoDB Local", "Docker", "Next.js"]
+repo: "https://github.com/pranjal0207/Tandem"
+---
+
+import Evidence from '../../components/project/Evidence.astro';
+import Figure from '../../components/project/Figure.astro';
+
+You ask for a bulk change to a shared table: raise some quantities, recompute the totals. You read the diff and it looks right. While you were reading, a teammate changed one quantity. What should happen when you press Approve?
+
+Tandem answers: run the change again, and save it only if it produces exactly what you approved.
+
+<Figure src="/diagrams/tandem-architecture.svg" alt="Architecture of Tandem: browser, gateway, sequencer, runner, commit log and the model client, with network boundaries." caption="Only the sequencer writes; the program runs where there is no internet, database or token." />
+
+## Chapter 1: checking old values is not enough
+
+The familiar answer is optimistic locking: save only if every field you are writing still holds its old value. Your teammate slips past it. They changed a quantity, not the total you are about to write, so the check passes and a stale total is saved.
+
+The problem is that a result depends on what it was **read from**, not only on what it overwrites. So the change is not stored as a list of writes. It is a small program, `transform(records)`, and at commit the sequencer runs it again on current data. Same diff, it commits. Different diff, nothing is written and you review the new one.
+
+<Figure src="/diagrams/tandem-commit-rerun.svg" alt="Sequence diagram of a bulk change being previewed, approved and re-run at commit." caption="The commit happens only if the second run produces exactly the approved diff." />
+
+The price: other edits wait while the program re-runs, and you may be asked twice.
+
+Asking twice only helps if you can see why, so the new diff marks the rows that are new or different and counts the ones that no longer change.
+
+**What it teaches:** validate what a result was computed from.
+
+## Chapter 2: no reply is not a "no"
+
+All changes go through one service, the sequencer, which saves each one as the next numbered entry in an append-only log. The table is what you get by applying the entries in order.
+
+An append to that log fails. Retrying looks harmless, but the write may have landed and only the reply was lost. Retry blindly and the change is applied twice.
+
+So every write carries a transaction ID. On any error the sequencer reads the log, looks for that ID, and only then rebuilds on the current state. The log accepts one entry per sequence number. A late copy of the same write can still land, and the transaction ID is how the sequencer recognises it.
+
+<Figure src="/diagrams/tandem-retry.svg" alt="Flowchart of the append, read-back and retry loop." caption="Read the log before retrying: the write may have landed." />
+
+**What it teaches:** make a retry ask before it acts.
+
+## Chapter 3: deleting a name does not remove a capability
+
+The program is untrusted, so it runs in QuickJS compiled to WebAssembly with no network, filesystem, clock or randomness. The first idea was to cut the dangerous objects, `std` and `os`, from the global scope. They were still reachable through `import()`.
+
+A check for the word alone is not enough, because code can be built from a string: `(function(){}).constructor("return imp" + "ort('os')")`. The fix closes routes, not names: the word `import` is rejected, and `eval` and every function constructor are removed so the word cannot be assembled from a string. It is blunt. Even "import" inside a string is refused.
+
+**What it teaches:** list every way to reach something, not only what it is called.
+
+## Chapter 4: the time limit that did not limit
+
+QuickJS can stop a script after one second, but it checks the clock **between** bytecode instructions. A second guard that stops the whole WebAssembly instance made heavy loops several times slower, so it was taken out. Review questioned that, and a test showed one line, `[].join.call({length: 2**53 - 1}, "")`, running for over four minutes. It is a single instruction, so the clock was never checked.
+
+The hard stop went back in at three seconds. Slower loops are the cost.
+
+**What it teaches:** know where your interrupt is actually checked.
+
+## How I tested the commit rule
+
+A simulation drives random schedules of edits and approvals while injecting restarts, lost responses, failed writes, late writes and a second writer. Each run has a seed, so a failure replays exactly. Across 500 schedules and 5,060 program commits, no commit differed from the diff its approver saw. Its first failure turned out to be a wrong expectation in the test itself.
+
+## Software in this project
+
+| Technology | What it does here |
+| --- | --- |
+| Go | The gateway, sequencer and runner, each a small static binary |
+| gRPC and Protocol Buffers | Typed calls between services; a log entry is stored as the same message |
+| DynamoDB Local | A condition on the sequence number refuses a late or second writer |
+| QuickJS on wazero | Runs the program inside WebAssembly, in pure Go |
+| WebSocket | Pushes changes to every open browser |
+| Next.js static export | The UI, served as files by the gateway |
+| Docker Compose, distroless | Puts the runner on an internal-only network, non-root, read-only |
+
+| Design concept | Where to read it |
+| --- | --- |
+| Single-writer sequencer, append-only log | `internal/sequencer`, `internal/commitlog` |
+| Idempotent retry | `sequencer.go` |
+| Re-execution at commit, single-use approval bound to the user and diff | `approve.go`, `workspace/diff.go` |
+| Sandbox, determinism and resource limits | `internal/sandbox` |
+| Fault-injected simulation | `sim_test.go` |
+
+## The AI part
+
+The model's job is to write one function, and it sees the schema, never record values. Its output is treated as hostile: sandboxed, strictly decoded, turned into a diff by trusted code and approved by a person. The Claude client is exercised against a local stub and the demo runs on an offline stand-in, so nothing here is a claim about how well a model writes these programs.
+
+<Evidence
+  verified={[
+    "On commit 9e10cf2 with Go 1.27.5: go test -race ./... passes.",
+    "go test ./internal/sequencer -run Simulation -sim.seeds=500 passes: 500 schedules of 150 steps, 5,060 program commits, with injected restarts, lost responses, failed writes, late writes and a second writer getting in first.",
+  ]}
+  notRun={[
+    "No real model call. No cloud deployment. The Docker Compose stack and the DynamoDB tests were not run for this page, and the container isolation check was done by hand, not by a test.",
+  ]}
+/>

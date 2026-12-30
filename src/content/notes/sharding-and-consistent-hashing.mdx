@@ -1,71 +1,96 @@
 ---
 title: "Sharding and consistent hashing"
-description: "How to split data across nodes, how to choose a key, and what consistent hashing does and does not solve."
+description: "Splitting data across machines: choosing the key, and why adding one server should not mean moving almost everything."
 order: 4
 group: Core concepts
 ---
 
-Sharding (partitioning) splits a dataset across several nodes so that no single node has to hold or serve all of it. You shard when one node cannot hold the data or cannot handle the write rate. It is not the first tool: read replicas and caching are cheaper and easier. Sharding makes queries, transactions and operations harder.
+## Too big for one machine
 
-## Choosing the shard key
+Suppose an app stores notes for its users, and the database is now too big for one machine, or receives more writes than one machine can take. Copying the database does not help: every copy still has to hold everything and apply every write.
 
-The key decides everything. A good key has:
+**Sharding** splits the rows instead. Each machine, or **shard**, holds a different slice. It works, and it makes queries, transactions and operations harder, so it comes after indexes, caching and read replicas.
 
-- **High cardinality**, so data can be spread in many small pieces.
-- **Even distribution** of both data and traffic.
-- **Locality for common queries**, so a typical request touches one shard.
+## Pick the key first
 
-A key that fails the second point creates a hot shard. Sharding orders by creation date puts all new writes on one node. Sharding by country puts a very large country on one node. A user id is often a good key for per-user data, but a celebrity account can still be hot.
+The **shard key** is the column that decides where a row lives. For the notes app the candidates behave very differently:
 
-## Ways to map a key to a shard
+| Key | What happens |
+| --- | --- |
+| Creation date | All new notes land on the newest shard, which does all the writing |
+| Country | A large country overloads its shard while small ones sit idle |
+| Note id | Load is even, but "show my notes" has to ask every shard |
+| User id | Load is fairly even, and "show my notes" goes to one shard |
 
-| Method | Strength | Weakness |
+User id wins because it spreads the load **and** keeps the common query on one shard. It pays to list the most frequent queries first, then test each candidate key against them.
+
+## Why a fifth machine hurts
+
+With 4 shards, the natural rule is `hash(user_id) % 4`. Add a fifth and it becomes `% 5`:
+
+| Hash | Shard with 4 | Shard with 5 | Moves? |
+| --- | --- | --- | --- |
+| 17 | 1 | 2 | yes |
+| 18 | 2 | 3 | yes |
+| 19 | 3 | 4 | yes |
+| 20 | 0 | 0 | no |
+
+A key stays only if both rules give the same number. The pattern of remainders repeats every 20 hashes. In each run of 20, only the hashes with remainder 0, 1, 2 or 3 (after dividing by 20) match. That is 4 in 20, so **80% of the data moves** to gain 25% more capacity, while the system is serving traffic.
+
+## Consistent hashing
+
+The fix is to stop tying a key's place to the number of machines. Hash every key to a position from 0 to 99, and picture those positions as a circle. The keys below are positions after hashing. Each shard sits at a position, and each key belongs to the next shard clockwise, wrapping from 99 to 0.
+
+```text
+0 --A------B------C------D---- 99
+    10     35     60     85
+
+key 20 -> B
+key 30 -> B
+key 90 -> A   (wraps round)
+```
+
+Now add shard E at position 25:
+
+```text
+0 --A---E--B------C------D---- 99
+    10  25 35     60     85
+```
+
+| Key | Before | After |
 | --- | --- | --- |
-| Range (key ranges per shard) | Range scans are cheap | Easy to create hot ranges |
-| Hash modulo N | Even spread | Changing N moves most keys |
-| Consistent hashing | Changing the node count moves few keys | Needs care for balance and replication |
-| Directory (lookup table) | Fully flexible placement | The directory becomes a dependency |
+| 20 | B | **E** |
+| 30 | B | B |
+| 90 | A | A |
 
-## What consistent hashing does
+Only keys from 11 to 25 move, all from B to E. Going from 4 to 5 shards moves about a fifth of the data on average.
 
-Place both nodes and keys on a circular hash space. A key belongs to the first node clockwise from its position. When a node is added or removed, only the keys between it and its neighbour move, roughly one Nth of the data, instead of nearly everything as with hash modulo N.
+## Virtual nodes
 
-To smooth out uneven spacing, each physical node is placed at many points (virtual nodes). This also lets a stronger machine take more points than a weaker one.
+One position per machine leaves uneven gaps, and in the example E relieves only B. So each machine gets many positions, typically by hashing `A-1`, `A-2`, `A-3` and so on. A key goes to the next position clockwise, and from there to the machine that owns it.
 
-## What it does not do
+With positions scattered all round the circle, the shares even out, a new machine takes a little from every other one, and a bigger machine can simply be given more positions.
 
-- It does not fix a hot key. A single very popular key still lands on one node, whatever the hashing scheme.
-- It does not give you replication by itself. Replicas are usually the next nodes on the ring, which is a separate decision.
-- It does not make data movement free. The moved keys still have to be copied, and reads during the move need a rule.
-- It does not help range queries, since hashing scatters neighbouring keys.
+## Hot keys, copies and moving data
 
-## Costs of sharding
+- **A popular key.** If one user's notes get a huge share of the traffic, they still live on one shard. Cache them, split that key into several with a suffix, or give the user a shard of their own.
+- **Copies.** Placement is not replication. Each shard still needs replicas, or losing it loses that slice.
+- **Moving data.** Less moves, but it still has to be copied while reads and writes continue, and something must know where to look in the meantime.
+- **Range queries.** Hashing scatters neighbouring values on purpose.
 
-- **Cross-shard queries** need scatter-gather: ask every shard and merge. Latency is set by the slowest shard.
-- **Cross-shard transactions** need coordination such as two-phase commit, or a redesign so that related data lives together.
-- **Joins** across shards are expensive or unsupported.
-- **Resharding** is an operational project: moving data while serving traffic.
-- **Secondary indexes** either live per shard (queries fan out) or globally (writes touch several nodes).
+## Other ways to place data
 
-## Handling hot spots
+| Method | Good at | Weak at |
+| --- | --- | --- |
+| Ranges of the key | Range scans | Hot ranges |
+| Hash modulo N | Even spread, very simple | Changing N |
+| Consistent hashing | Adding and removing machines | Range scans |
+| Lookup table | Moving anything anywhere | The table must be fast and always up |
 
-Options include splitting a hot key into several sub-keys (with a suffix) and merging on read, caching the hot item, moving a heavy tenant to a dedicated shard, or batching writes before they reach the shard. Each moves complexity to the reader or the operator.
+Many systems also use a fixed, large number of small partitions and move whole partitions between machines. That reaches the same goal: growth moves only part of the data.
 
-## When sharding is the wrong choice
+## Freedom traded for capacity
 
-When the dataset fits on one node with room to grow, when most load is reads that replicas can absorb, or when the workload needs many cross-entity transactions. Also when the team cannot yet operate the extra moving parts.
+A query without the shard key must ask every shard and merge the answers, and it is as slow as the slowest one. A transaction touching two users may now span two machines. Some joins stop being possible.
 
-## Common mistakes
-
-- Choosing a key by what is convenient to store instead of how it is queried.
-- Claiming consistent hashing solves hot keys.
-- Forgetting that a rebalance generates load of its own.
-- Ignoring the cross-shard query that the product needs.
-
-## Design review checklist
-
-- [ ] Justify why one node is not enough, with a number
-- [ ] State the shard key and why it spreads load
-- [ ] Say how the common queries stay on one shard
-- [ ] Name the hot-key plan
-- [ ] Explain how nodes are added without moving everything
+The key decides how much of that happens, and it is very expensive to change later. Choose it from what the application asks, not from whatever column is handy. Consistent hashing then answers one question well, how to add machines without moving everything, and leaves hot keys and replication to be solved separately.
