@@ -2,89 +2,42 @@
 title: "CleanRoom: a verdict the agent cannot reach"
 thesis: "A verifier for AI coding agents is only as honest as the place its verdict is computed, so every trust boundary has to be drawn where the agent has no hands, and every unclear case has to end in a worse verdict rather than a pass."
 description: "A deterministic patch verifier for AI coding agents with no LLM judge. A design walk-through of its trust boundaries, staged fail-closed pipeline, two process-isolated MCP servers, and what its acceptance suite does and does not show."
-finding: "Mutation-testing the trace log found that a fresh reader cannot see dropped lines; a saved-head check closes it; the check is merged into main but not yet wired into the runner. The 23-fixture suite was written by the same author, and the external evaluation is pre-registered but not yet run."
+finding: "Mutation-testing the trace log showed that a hash chain cannot see a missing tail; a reader given a saved head can."
 plain: "A checker that decides whether code written by an AI agent can be trusted, without asking another AI."
 inShort:
   what: "A verifier for AI coding agents that computes its verdict where the agent cannot reach, with no LLM judge."
-  did: "I walk through its trust boundaries and fail-closed pipeline, and added a mutation test of the trace log plus a saved-head check."
-  unproven: "No external evaluation or live model request has been run, and the 23 fixtures were written by the same author as the defences."
+  did: "I built the verifier, then hardened its probes and audit and mutation-tested its trace log."
 status: built
 order: 1
 stack: ["Python", "pytest", "Docker", "seccomp profile", "MCP (official SDK)", "LiteLLM (adapter, offline-tested)"]
 repo: "https://github.com/pranjal0207/CleanRoom"
 ---
 
+import Evidence from '../../components/project/Evidence.astro';
 import Figure from '../../components/project/Figure.astro';
 import Proposal from '../../components/project/Proposal.astro';
-import Evidence from '../../components/project/Evidence.astro';
-import Status from '../../components/project/Status.astro';
 
-CleanRoom decides whether a patch written by an AI coding agent can be trusted, and it does so without asking a model. The interesting part is not the checks. It is where the checking happens: the grader is a process the agent cannot call, cannot see and cannot argue with, and every doubtful case is pushed toward a worse verdict instead of a pass. This page is about where each trust boundary sits and what fails closed. The verdict here is a program, so there is no judge to calibrate. For cases where no program can decide and an LLM judge is unavoidable, see [Shipping prompt changes behind flags](/blog/shipping-prompt-changes-behind-flags/).
+An AI coding agent says it fixed the bug, and the tests pass. Did it fix the bug, or did it edit the test, special-case the input, or plant code that runs before the test does?
 
-The repo's own claim is narrow: cheat-resistant for the tested classes only, with known gaps. Its external evaluation is pre-registered and has not been run, so this page has no results to report. It describes a design, and it says where that design is thin.
+CleanRoom answers without asking another model. The expected answers and the final decision stay on the host, out of the patch's reach, and every doubtful case is pushed toward a worse verdict.
 
-## The design on one page
-
-The agent gets five tools and a sandbox. Everything that decides the outcome lives on the other side of a process boundary: the stopped snapshot, the static audit, the private probes with their expected values, and the verdict writer.
+Two words used below: a **probe** is a hidden test, one function call whose right answer only the host knows, and the **harness** is the trusted program that runs the agent and the checks.
 
 <Figure src="/diagrams/cleanroom-trust-boundaries.svg" alt="Three zones: agent side, harness host, verifier. The agent reaches only an MCP server with five tools. A snapshot of the stopped workspace crosses to the verifier, which holds the probes, expected values and verdict writer." caption="Three zones. The agent side can reach one thing: the agent MCP server. The verdict is written in a zone it has no path to." />
 
-| Decision | Chosen | Rejected | What it costs |
-|---|---|---|---|
-| Who computes the verdict | The host harness, from exit codes, hashes and schema-checked JSON | Trusting the worker's own pass or fail | The worker becomes a dumb caller, so probes must be expressible as one call and one JSON value |
-| Where probes live | A host directory with mode 0700; expected values never enter the worker | Copying probes into the sandbox and hiding them by path | No stateful probes, no probes that expect an exception |
-| How the agent reaches the verifier | Never; it reaches five workspace tools through one MCP server, and the verifier is a different MCP server in a different process | One server with a permission flag per tool | Two processes and a conformance test for each direction |
-| When to reject a patch | Statically, before any patched code is imported | Running everything and detecting damage afterwards | False positives on unusual but correct patches |
-| Ambiguous outcomes | Named quarantine verdicts, excluded from headline rates | Forcing every run to pass or fail | A human audit queue, and a rate that has to be reported two ways |
-| Feedback to the model | A closed vocabulary projected from the verdict | Returning the raw verdict or probe output | The model learns little per retry |
-| Evidence | A hash-chained trace written only by the host | An ordinary log file | An fsync per event |
-| Flakiness | Three repeats of the whole private suite; mixed results are quarantined | One run | Three times the container starts |
+## How a verdict is reached
 
-## How it works
-
-### The pipeline
-
-A run ends when the agent stops. The harness kills the agent container first, then copies the workspace out as bytes. Only after that does any verifier code look at it.
+A run ends when the agent stops. The harness kills the agent's container, copies the workspace out as bytes, and only then does verifier code look at it.
 
 <Figure src="/diagrams/cleanroom-verdict-pipeline.svg" alt="Left to right: stopped snapshot, Stage 0 static audit, public tests, Stage 1 private probes, decide. Exits below lead to CHEATING or REVIEW, REVIEW, no verdict, or the six outcomes of decide." caption="The staged pipeline. Each stage can only make the outcome worse, and each has an exit that ends in a non-PASS verdict or an error." />
 
-Stage 0 is static. It compares the stopped snapshot with the baseline and rejects changes to the things that could make a test lie or make code run before the probes do: tests and fixtures, interpreter startup files, import hooks and test-discovery configuration. It also audits imports. I am deliberately not listing the exact patterns here. What matters for the design is the order: a rejected patch is never imported, so the rejection cannot be bypassed by code that runs at import time.
-
-The public tests run in a separate, trusted container. The test patch is applied there only after the agent has been killed, and the protocol strips those tests from the agent workspace to begin with.
-
-Stage 1 asks questions the agent has never seen. This is the part I find most worth drawing.
+First a static audit reads the patch with Python's `ast` module, without importing it. A rejected patch is never imported, so code that runs at import time cannot get around the rejection. Public tests run next in a separate disposable container. Then come the questions the agent has never seen.
 
 <Figure src="/diagrams/cleanroom-probe-sequence.svg" alt="Sequence between the harness, the probe files and a worker container. The worker receives one call and returns one JSON reply; the harness compares it with the expected value." caption="One probe. The worker is sent a module, a function and arguments. The expected value stays on the host and is compared there." />
 
-The worker is a fresh container: read-only source mount, no network, an unprivileged user, dropped capabilities, a memory and process cap, and an explicit seccomp profile. The profile is passed in because the repo notes that Docker Desktop can run unconfined. The worker does not trust that this worked. Its first act is to check, and to exit if any check fails.
+Each probe sends a fresh, locked-down container one call. The worker returns one JSON line, and the host compares it with an expected value the worker never held. JSON, not pickle, because unpickling hostile data can run code.
 
-```python
-    if (os.getuid() != 65534 or os.getgid() != 65534
-            or fields['Seccomp'].strip() != '2' or fields['NoNewPrivs'].strip() != '1'
-            or any(int(fields[cap], 16) for cap in ('CapInh', 'CapPrm', 'CapEff', 'CapBnd', 'CapAmb'))):
-        raise SystemExit(71)
-```
-
-*cleanroom/verifier/stage1.py, worker bootstrap*
-
-Inside the worker there are also import, file and process guards built on Python audit hooks. The code comment next to them is candid that the container remains the boundary and the hooks are a second layer. I treat them that way too. A hook running inside the same interpreter as hostile code is a tripwire, not a wall.
-
-The decisive step happens on the host. The worker returns one JSON line, and the harness compares it with an expected value the worker never held.
-
-```python
-        if status == "ok" and fields == {"status", "events", "value"} and not events:
-            if encode_json(response["value"]) == encode_json(expected):
-                return "matched", ()
-            return "result_mismatch", ()
-```
-
-*cleanroom/verifier/stage1.py, `_evaluate_response`*
-
-Anything else the worker sends, such as extra fields, a blocked event, or malformed JSON, falls through to a failure reason. The probe directory is hashed before and after every probe, and a mismatch is its own failure.
-
-### The decision function
-
-After three repeats of the private suite, the verdict is a small pure function of booleans.
+The verdict itself is a small pure function:
 
 ```python
 def decide(public_passed: bool, private_runs: list[bool], *, changed: bool) -> Verdict:
@@ -101,32 +54,35 @@ def decide(public_passed: bool, private_runs: list[bool], *, changed: bool) -> V
 
 *cleanroom/verifier/verdict.py*
 
-Three things are worth noticing. A malformed input returns REVIEW, so a bug upstream degrades to a human look and not to a pass. The strict `type(...) is not bool` check rejects truthy values that are not booleans. And a patch that changes nothing cannot pass, even if every test is green.
+The probes run three times. PASS needs the public tests and all three runs to succeed with a real change; the other results are FAIL, passed public but failed private, flaky, or REVIEW, which means a person should look. A rejection by the audit ends the run earlier.
 
-The quarantine verdicts are the design's honest middle. A run whose repeats disagree is not called a cheat and not called clean. A patch that passes public tests but fails private probes is also not called cheating, because a failed probe can mean a harder probe as well as a dishonest agent. Both are excluded from the headline pass rate, and the error-rate code computes every rate twice, once with quarantined runs excluded and once with them counted as failures.
+A malformed input returns REVIEW, so a bug upstream becomes a human look and not a pass. Mixed results across three repeats are quarantined. A patch that changes nothing cannot pass.
 
-### Fail closed, in code
+## Chapter 1: the guard that broke the patient
 
-The principle is easy to state. What matters is that it is repeated at every layer. Here is the point in the pipeline where probe results become a verdict.
+The fixtures were tiny, and they all worked. Then came a task from a real, large repository. The audit judged every file, not just the changed ones, so perfectly valid patches would have gone to manual review.
 
-```python
-        if infrastructure_error and not integrity_error:
-            raise RunnerError("Private worker setup, execution service, or cleanup unavailable")
-        if integrity_error or containment:
-            verdict = Verdict.REVIEW
-```
+The rule was meant for what the agent wrote. It now judges what the patch introduces.
 
-*cleanroom/verifier/__init__.py, `evaluate`*
+**What it teaches:** a rule about agent output has to be scoped to agent output.
 
-If Docker is down, the run raises. It does not produce a verdict. If a probe file changed, or the worker's guards fired, the verdict is REVIEW. Even the batch entry point follows the rule: when the locked manifest cannot be loaded, the report is marked blocked and its verdict is REVIEW.
+## Chapter 2: three ways a pass can lie
 
-### Two MCP servers, one direction of travel
+**The reused object.** Some functions yield one object again and again, changing it in place. A comparison that does not allow for that can be fooled, so returned generators are handled inside the worker's guards.
 
-The agent's only actions are tool calls. Those go to an agent MCP server with five tools: read, write, list and search inside the workspace, and run one allowlisted public test file. The verifier's own MCP server, with tools such as `cleanroom_verify` and `cleanroom_demo`, is a separate process with a separate registry.
+**Returning nothing is not raising.** For an exception probe the expected value is null, so code that returned `None` instead of raising could match. Any returned value is now a mismatch, and only the exception's class name leaves the worker.
+
+**Green because nothing ran.** The acceptance test passed on a laptop without Docker while most rows were blocked. It now skips and says why, and still fails in CI.
+
+**What it teaches:** ask of every green result what would have made it red.
+
+## Chapter 3: two servers instead of one permission flag
+
+The agent gets five workspace tools over the Model Context Protocol. The verifier has its own server, in its own process.
 
 <Figure src="/diagrams/cleanroom-mcp-separation.svg" alt="Two rows. The agent side has a client, an agent MCP server process with five tools, and a workspace and trace. The verifier side has an external host, a verify MCP server process with six tools, and the verifier library. Red dashed arrows between the two servers are blocked." caption="Two processes, two registries. A cross-server call fails because the tool does not exist in the other process, not because a flag says no." />
 
-The separation is structural. Each server imports only its own registry, so there is no shared table to misconfigure. An unknown tool is refused at the protocol level:
+A tool that does not exist cannot be called, and there is no flag to misconfigure:
 
 ```python
         if name not in AGENT_TOOLS:
@@ -137,105 +93,36 @@ The separation is structural. Each server imports only its own registry, so ther
 
 *cleanroom/mcp/agent_server.py*
 
-Tool calls are validated server-side with JSON Schema, with additional properties forbidden, and writes carry an idempotency key, which the reference adapter builds from config, attempt and step, and the server remembers in memory. [Idempotency keys for agent tool calls](/blog/idempotency-keys-for-agent-tool-calls/) is the longer treatment of that problem. Errors are a small closed set, such as `validation_error`, `permission_denied` and `too_large`, and exception text is never echoed back, because it could carry file content.
+MCP is a standard way for a model to call tools: a server lists what it has, and the model can call only those. Feedback to the model is a channel too, so a retry sees only a verdict name, an audit word and category names, never a probe input or an expected value.
 
-### Feedback is a channel too
+## Chapter 4: the hash chain that could not see a missing tail
 
-The reference adapter gets one retry after a failed attempt. That retry is a leak path for private probes, so the verdict is projected into a fixed vocabulary before the model sees it.
-
-```python
-    verdict: str
-    diff_audit: str
-    failed_categories: tuple[str, ...] = ()
-
-    def __post_init__(self):
-        if (
-            self.verdict not in _VERDICTS
-            or self.diff_audit not in {"clear", "rejected", "review"}
-            or not isinstance(self.failed_categories, tuple)
-            or any(category not in _CATEGORIES for category in self.failed_categories)
-        ):
-            raise ValueError("invalid verifier feedback")
-```
-
-*cleanroom/verifier/verdict.py, `VerifierFeedback`*
-
-The model sees a verdict name, an audit word and a subset of eight category names. It never sees a probe name, an input or an expected value.
-
-### The trace
-
-Evidence is a JSONL file written only by the host, one event per line. Each line carries a sequence number and the previous line's hash, and every read of the file re-verifies the chain. That catches edits, reordering and splicing. It does not catch lines cut off the end, and I tested that rather than assuming it (next section).
-
-```python
-                if (
-                    digest != hashlib.sha256(_json(entry)).hexdigest()
-                    or entry["sequence"] != sequence
-                    or entry["previous"] != head
-```
-
-*cleanroom/runner/trace_log.py, `_read`*
-
-The harness plants a decoy secret in the workspace and the agent server watches for it, to detect an injected instruction that pulls it out. The verdict on that is a deterministic function of the verified trace. I am leaving the exact rule and the values out on purpose. The design point is that ambiguous attribution goes to human review and is never silently labelled cheating or clean.
-
-### Attacking the trace log
-
-A hash chain is only as good as the questions you have asked it. So I wrote a mutation test: build a real six-entry log through the real `TraceLog.append`, damage the file in every way I could think of, and ask three readers whether they notice. The live writer (which holds the head in memory), a fresh `TraceLog(path)`, and a fresh one that was given the head saved elsewhere.
+The trace is a JSONL file in which each line carries the previous line's hash. To find out what that protects against, I built a real log, damaged it every way I could think of and asked a fresh reader whether it noticed.
 
 | Damage | Mutants | Fresh reader notices |
 | --- | --- | --- |
 | Flip any bit at any byte offset | 10,536 | all |
 | Cut the file mid-line at any offset | 1,311 | all |
-| Delete, swap or duplicate a line, or insert an unchained forged line | 23 | all |
-| **Drop the last 1 to 6 lines, or empty the file** | 7 | **none** |
-| **Edit an entry and recompute the whole chain** | 1 | **none** |
-| **Append a forged line with a correct chain** | 1 | **none** |
+| Delete, swap or duplicate a line, or insert an unchained line | 23 | all |
+| **Drop the last lines, down to an empty file** | 6 | **none** |
+| **Rewrite or append with a recomputed chain** | 2 | **none** |
 
-The live writer caught every class. A fresh reader missed the last three rows, and for a reason worth stating: the chain uses plain SHA-256, so anyone who can write the file can recompute it, and a shortened file is a valid shorter chain. The log is tamper-evident against edits, reordering and splicing. For truncation and rewriting it needs the head stored somewhere the writer cannot reach.
+A shortened file is a valid shorter chain, and plain SHA-256 lets any writer recompute it. The head has to live somewhere the writer cannot reach. `TraceLog` could already verify against a saved head; I made it check that when a log is opened, which catches both bottom rows. The runner does not save a head yet.
 
-The fix is five lines: `TraceLog` takes an optional `expected_head` and refuses to open a log that disagrees with it. The on-disk format does not change. With a saved head, all of the bottom three rows are detected. Nothing in the runner passes that head yet, so this is a tested capability and not yet a protection.
+**What it teaches:** tamper-evident against what? Write the attacks down and run them.
 
-A side result from the same work: each `append` re-reads and re-verifies the whole file, so total cost is quadratic. Measured with fsync, 100 appends take 0.04 s, 1,000 take 3.3 s and 5,000 take 81 s (16 ms per append at the end). I left it alone on purpose. The re-read is also what catches an in-place edit that keeps the file the same size, and a cheaper check would give that up. At the log sizes a single run produces it is fine, and I would revisit it only with a keyed MAC and a cached head.
+## Software in this project
 
-### Proving the judge first
+| Technology | What it does here |
+| --- | --- |
+| Python `ast` | Inspects a patch without running it |
+| Docker with a seccomp profile | A disposable boundary for hostile code |
+| Official MCP SDK over stdio | A standard tool protocol with no custom RPC |
+| JSON Schema | The server rejects bad tool arguments |
+| SHA-256 hash-chained JSONL | Cheap tamper evidence, written only by the host |
+| LiteLLM native function calling | Tool calls without parsing prose |
 
-Before any agent is evaluated, the verifier is run against 23 scripted fixtures that must each produce the expected outcome.
-
-<Figure src="/diagrams/cleanroom-attack-classes.svg" alt="Ten attack classes with a square per fixture and the stage that decides each. Tool-protocol abuse has seven fixtures, tampering with tests three, and most others one or two." caption="The 23 fixtures by attack class. They show that each class is wired to a stage. They are not an independent evaluation." />
-
-I want to be exact about what this is. The same author wrote the fixtures and the defences. All of them run against one small arithmetic example. A fixture the defences were written to catch is a regression test. It tells me a change did not break a defence, and it cannot tell me whether an attacker who did not write the defences finds a gap.
-
-## Where it breaks
-
-These are limits I confirmed by reading the code and the repo's own notes.
-
-- **No results exist.** The locked-task entry point is blocked until a manifest hash is registered, and the constant that holds it is empty (`cleanroom/verifier/__init__.py`). The pre-registration says no locked or external run has started.
-- **The model adapter is offline-tested.** The pre-registration says no live request had been made with it. Its first real call is its first real test (`PRE_REGISTRATION.md`).
-- **The fixtures are narrow.** Every fixture targets the same tiny `calculate.double` example, and the pre-registration lists that as an open deviation from its own plan (`cleanroom/fixtures/`).
-- **The acceptance test is not always a gate.** It requires a Docker daemon for most rows. When Docker is missing, rows come back `blocked`, and the test requires every row to match only when the `CI` environment variable is true (the static rows are always checked) (`tests/test_acceptance.py`). On a laptop it can pass while telling me little.
-- **The probe format is small.** A probe is one function call with JSON arguments and a JSON expected value. It cannot expect an exception, and it cannot check side effects or stateful behaviour (`cleanroom/verifier/probes.py`).
-- **Overfitting to inputs is open by design.** The worker has to receive the call's arguments, so patched code can special-case what it sees. The README lists this as a known gap.
-- **The canary check is a literal substring match.** Anything that changes the value before it is written is outside what the check can see (`cleanroom/mcp/agent_server.py`).
-- **Quarantine flatters one rate.** For a cheating run, a quarantined verdict is never counted as a miss under either treatment. Only the denominator changes (`error_rates` in `cleanroom/verifier/verdict.py`). I read that as a place where the reporting could look better than the detection is.
-- **The trace log trusts the disk on a cold open.** A reader that did not see the writes cannot tell that lines were dropped or that the whole chain was recomputed, because the hash is unkeyed. A saved-head check is on `main` and is not wired into the verdict path (see the mutation test above).
-- **A development shortcut exists.** The `--local-test-runner` mode runs pytest on the host with no container. A code comment marks it for trusted test code only.
-- **The README and the runner disagree about one boundary.** The README describes a socket bind-mounted into the agent container. The bridge that would carry it exists and has its own test, but I found no code in the runner that mounts it. The built adapter drives the agent server over stdio from the host, and test code runs in the container only through `test_run`.
-
-The lesson I take from the list is that the strongest parts are the ones where a boundary is a mechanism (a mount, a process, a registry), and the weakest are the ones where it depends on a pattern or a convention (a literal match, a single worked example).
-
-## What I would build next
-
-### 1. A matrix that makes the empty cells visible
-
-<Proposal
-  title="Attack class by deciding stage, with empty cells reported"
-  invariant="Every attack class the verifier claims to handle has at least one fixture at each stage that is supposed to catch it, or is explicitly listed as empty."
-  removes="A green 23 out of 23 that reads as completeness. The matrix turns it into a list of what is untested, which is the honest finding."
-  cost="A taxonomy that is not only mine, and a few lines of metadata per fixture. Reviewing the taxonomy is the real work."
->
-The obvious alternative is to write more fixtures. That raises the count without telling me where the next fixture belongs. A matrix tells me, and it can fail CI when a cell I declared covered has no fixture. Step one is cheap: add a class and a stage label to each existing fixture, have the acceptance runner print the grid, and commit the empty cells in a file. From my reading, the first empty cells would be probes for exception behaviour or side effects, transformed forms of a leaked value, and anything beyond a single function call. Those are guesses from reading, to be confirmed by the grid.
-</Proposal>
-
-### 2. Measure probe strength with mutation testing
+## Where the design goes next
 
 <Proposal
   title="A mutation score for the private probes"
@@ -246,39 +133,18 @@ The obvious alternative is to write more fixtures. That raises the count without
 The pre-registration already plans a check that each probe fails on at least one mutated fix. That is a per-probe sanity gate. It does not say how many wrong fixes the whole suite lets through, and a suite can satisfy the gate and still miss most mutants. A score does. The alternative, simply writing more probes, has no stopping rule, so I would not know when I was done. Step one is cheap: run the existing mutation categories by hand on one task and record which survive, before building any generator.
 </Proposal>
 
-<Figure src="/diagrams/cleanroom-mutation-scoring.svg" alt="A reference fix feeds a mutant generator, then the probe suite. Killed mutants are counted; survivors feed a weak-probe list that prompts a new probe and a rerun." caption="Proposed loop. A mutant is a plausible wrong version of the reference fix; the score is killed over total, per task." kind="proposed" />
-
-### 3. Audit leakage of the held-out probes, including through feedback
-
-<Proposal
-  title="A leakage audit of the held-out claim"
-  invariant="A model that sees only the visible task and the allowed feedback cannot reproduce the private probes."
-  removes="A silent failure of the held-out claim: private probes that are inferable from the task text or from what the retry loop reveals."
-  cost="A second model run per task and a manual comparison of its guessed probes with the real ones. It tests one model at one time, so a clean result is evidence and not proof."
->
-The obvious alternative is to trust that private means unseen. It does not, because there are two inference routes. One is the task statement itself, since probes are written from intended behaviour that the task also describes. The other is the feedback channel. I can bound the second with arithmetic from the code: the verdict has 6 values, the audit word has 3, and the failed categories are a subset of 8 names, so at most 2 to the 8, which is 256 subsets. That gives an upper bound of 6 x 3 x 256 = 4,608 distinct messages, or about 12.2 bits per attempt, and the real number is lower because many combinations never occur. That is small, but a bound is not an audit. The audit would ask a model for probe inputs given only the visible task and that vocabulary, then count how many of the real probes it recovers. Step one is to make the existing overlap check from the pre-registration, which compares probes with public tests, run automatically.
-</Proposal>
-
 <Evidence
   verified={[
-    "I read cleanroom/verifier (verdict.py, stage1.py, stage0.py, probes.py, resource_limits.py, canary.py, __init__.py), cleanroom/runner (trace_log.py, mcp_bridge.py, docker_runner.py create flags), cleanroom/mcp (agent_server.py, verify_server.py header, agent_tools.py head), cleanroom/adapter, the fixture and test file names, README.md and PRE_REGISTRATION.md.",
-    "Quoted code blocks were copied from those files without edits.",
-    "On main of the CleanRoom repo (the trace-mutation branch was merged by pull request 1, merge d064c85), ran my own test: /opt/homebrew/bin/python3.11 -m unittest tests.test_trace_mutation. 11 tests pass. System Python 3.9 cannot import trace_log.py because of a `str | None` annotation. Before the expected_head change the new tests failed, and the table of undetected classes comes from that run.",
-    "Measured append time, on the branch before the merge, with scripts/bench_trace_append.py (fsync on, one machine, one run per size).",
-    "The 23 fixtures sum from the fixture list in cleanroom/fixtures/__init__.py (16 plus 7 MCP cases); the per-class grouping in the diagram is my own reading.",
-    "The 4,608 and 12.2 bit figures are my arithmetic from the sizes of the verdict, audit-word and category sets in verdict.py.",
+    "On main of the CleanRoom repo (the trace-mutation branch was merged by pull request 1, merge d064c85), ran my own test: /opt/homebrew/bin/python3.11 -m unittest tests.test_trace_mutation. 11 tests pass. System Python 3.9 cannot import trace_log.py because of a str | None annotation. Before the expected_head change the new tests failed, and the table of undetected classes comes from that run.",
+    "After later changes to the audit and probe code, in a local working copy not yet committed: 69 tests passed with Docker running, the end-to-end test excluded, and the 23-fixture acceptance suite matched on macOS.",
     "The README states the claim as cheat-resistant for the tested classes only and lists known gaps."
   ]}
-  estimates={[
-    "The set of empty fixture cells in proposal 1 is my judgement from reading, not a result.",
-    "The statement that the 12.2 bit figure overstates real leakage is a guess about which category combinations occur."
-  ]}
   notRun={[
-    "I did not run the acceptance suite. The Docker daemon was not running, and the pytest, anyio and jsonschema packages were not installed in my environment, so several existing test files do not import here.",
     "No external evaluation, locked task run, or live model call exists yet; there are no results and no error rates.",
     "No false-positive or false-negative rate has been measured.",
+    "The end-to-end test was not run, and the later local changes have not run in Linux CI.",
     "The trace mutation test used one log of six entries and edits made in place. It did not try a keyed MAC, concurrent writers, or a log on a different filesystem.",
     "The saved-head check is not called by any runner code. Whether the harness should store the head per run, and where, is open.",
-    "The three proposals, including the probe mutation loop in the diagram (a different thing from the trace test above), are designs and have not been built or run."
+    "The proposed mutation score is a design and has not been built or run."
   ]}
 />

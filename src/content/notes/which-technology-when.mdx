@@ -1,61 +1,78 @@
 ---
-title: "Which technology when: a short selection sheet"
-description: "Common building blocks, what each is good at, and the situations where it is the wrong tool."
+title: "Which technology, and when"
+description: "Following one online shop as it grows: what need brings in each component, and what that component costs."
 order: 11
 group: Technology
 ---
 
-Product details matter less than being able to say what kind of component you want, why, and what it costs. Name a product to be concrete, but justify it by its properties. The summary below is general and simplified; check current documentation before relying on any specific limit or default.
+## Start from the need
 
-## Quick comparison
+There are many databases, caches and queues, and each one's home page makes it sound right for everything. It helps to turn the question round: not "what is this product good at?" but "**what need do I have that my current setup cannot meet?**"
 
-| Need | Typical choice | Why | Wrong when |
-| --- | --- | --- | --- |
-| Relational data, transactions, joins | A relational database such as PostgreSQL | Strong consistency, rich queries, mature tooling | One node cannot hold the data or write rate, and the workload cannot be partitioned |
-| Huge key-based access at predictable latency | A partitioned key-value or wide-column store (for example DynamoDB, Cassandra) | Scales by key, high write throughput | You need ad hoc queries, joins or multi-row transactions |
-| Fast shared in-memory data | An in-memory store such as Redis | Very low latency, rich data types | Data must be durable and large; memory is the cost driver |
-| Full-text search and filtering | A search engine such as Elasticsearch | Inverted indexes, relevance ranking | Used as the only source of truth |
-| Durable ordered event stream | A log such as Kafka | Replay, many consumers, high throughput | You need per-message routing and acknowledgement semantics only |
-| Simple task queue | A message queue (for example SQS, RabbitMQ) | Per-message acknowledgement, retries | You need replay or long retention |
-| Large files | Object storage such as S3 | Cheap, durable, scales | Frequent small in-place updates |
-| Long-lived multi-step flows | A workflow engine | Durable state, timers, retries | A single slow step that a queue can handle |
-| Coordination, leader election, config | A consensus-based store such as ZooKeeper or etcd | Strong consistency for small data | Used as a general database |
-| Spreading load, TLS, routing | Load balancer, API gateway | Central place for auth, limits, routing | Adding it with no need |
+So here is a small online shop, adding a component only when something hurts.
 
-## Notes on a few of them
+## One relational database
 
-**Relational databases** are the default starting point. They give transactions and constraints, which solve most correctness problems for you. Scale them with indexes, replicas and caching before partitioning.
+Products, customers and orders go into a relational database such as PostgreSQL. It gives transactions, constraints and flexible queries, the tools for enforcing rules such as never overselling ([<u>contention note</u>](/notes/dealing-with-contention)). Indexes and read replicas take it a long way.
 
-**Key-value and wide-column stores** require you to design tables around the queries you will run, often duplicating data. In return you get horizontal scale. Eventual consistency is common as an option or default; check the mode offered.
+## "Checkout waits for the confirmation email"
 
-**Redis** keeps data in memory and can persist it: periodic snapshots capture the dataset at intervals, and an append-only log records each write, with a configurable sync policy. With default-style settings a crash can lose the most recent writes, so it is usually a cache or a store for data that can be rebuilt, unless you configure for durability and accept the cost. Commands are executed one at a time on a single thread per instance, which makes single commands atomic and gives you simple counters, locks with expiry, sorted sets for leaderboards, and rate limiting.
+Move the email out of the request. Before adding anything new, add a `jobs` table: the order and its job are saved in **one transaction**, so neither can exist without the other. Workers pick up rows (PostgreSQL's `FOR UPDATE SKIP LOCKED` stops two taking the same one) and retry failures. A worker can still die after sending and before marking the row done, so a repeat must be harmless.
 
-**Kafka** is a partitioned, replicated log. Ordering is guaranteed **only within a partition**, so choose the message key to put related events together. Consumers in a group split the partitions among them, so parallelism is capped by the partition count. Messages stay for a retention period and can be replayed. It is not a per-message work queue with individual acknowledgement.
+When the jobs table starts to strain the database, or several services need queues, move to a **message queue** such as SQS or RabbitMQ.
 
-**Search engines** index data for text queries and are usually near-real-time: a new document appears after a short refresh delay. Keep the system of record elsewhere and feed the index from it, accepting that it can lag or be rebuilt.
+## "The same product page is read constantly"
 
-**Object storage** gives large-scale durability at low cost per byte, and strong read-after-write behaviour on many modern services, though you should confirm for the one you use.
+Add an in-memory cache such as **Redis**. It is very fast and also handy for counters and rate limits. It executes commands one at a time, so a single command is atomic. Memory is expensive, and with common settings a crash can lose recent writes, so keep the real copy elsewhere ([<u>caching note</u>](/notes/caching)).
 
-## How to make a choice
+## "Searching for 'runing shoes' finds nothing"
 
-1. State the access pattern first: lookups by key, range scans, search, aggregation, streaming.
-2. State the consistency and durability needs.
-3. Give the scale in rough numbers.
-4. Pick the component and name the trade-off you accept.
-5. Say what would make you change your mind.
+PostgreSQL's own text and fuzzy matching may be enough for a while. After that, add a **search engine** such as Elasticsearch, built for text, typos and ranking. It is fed from the database and usually lags by a moment, so treat it as a rebuildable index, not the record.
 
-## Common mistakes
+## "Product photos are bloating the database"
 
-- Picking a product because it is fashionable, with no stated access pattern.
-- Using a cache or search index as the only copy of the data.
-- Using Kafka as a database, or a database as a queue under high load.
-- Saying a store is "fast" or "scalable" without saying for which operations.
-- Adding many components when a relational database and a cache would do.
+Move them to **object storage** such as Amazon S3 and keep only their keys ([<u>large files note</u>](/notes/large-blobs)).
 
-## Design review checklist
+## "Billing and analytics both want to know about orders"
 
-- [ ] Access pattern named before technology
-- [ ] One sentence on why a relational database is or is not enough
-- [ ] Source of truth identified; every other copy marked as derived
-- [ ] Consistency and durability stated for each store
-- [ ] The cost or limit of each component stated plainly
+A **log**, such as Kafka, is a list of events that is only added to and is kept for a set period. Reading an event does not remove it, so each system reads at its own pace and can go back and re-read.
+
+Three words go with it:
+
+- A **partition** is one slice of the log. Order is guaranteed only within a partition, so events for one order should use the order id as their key, which keeps them together.
+- A **consumer group** is a set of processes sharing one system's reading, for example all the billing workers.
+- Within a group, each partition is read by one worker at a time, so the number of partitions limits how many can work at once.
+
+## "A return takes two weeks and several steps"
+
+A **workflow engine** such as Temporal remembers where each process is, through restarts and long waits.
+
+## "One table takes more writes than one machine can"
+
+A partitioned **key-value or wide-column store** such as DynamoDB or Cassandra scales by key. In exchange, tables are designed around known queries, there are no general joins, and transactions are limited (DynamoDB has them, within size limits). Sharding the relational database is the other route.
+
+## "Several servers must agree who is in charge"
+
+A consensus store such as **etcd** or ZooKeeper keeps small, critical data consistent.
+
+## What each is bad at
+
+| Need | Reach for | Bad at |
+| --- | --- | --- |
+| Transactions and flexible queries | Relational database | Writes beyond one machine |
+| Very fast repeated reads | In-memory cache | Holding the only copy |
+| Text search | Search engine | Being the system of record |
+| Large files | Object storage | Small in-place edits |
+| Work to do once, later | Message queue | Replaying history |
+| Events many systems read | Log | Answering queries |
+| Long, multi-step processes | Workflow engine | Paying off for one quick task |
+| Huge write volume by key | Partitioned store | Ad hoc queries and joins |
+| Leader election, configuration | Consensus store | Large data, heavy writes |
+
+These are starting points. Products overlap and change, so check current documentation before depending on a specific limit or default.
+
+## Add it when it hurts
+
+It is tempting to add components early because big companies use them. Each one is something more to deploy, monitor, secure and keep in step. A cache, a search index and an analytics store are all **copies** of the database, and every copy can fall behind.
+
+So choose in this order: how the data is read and written, how wrong or lost it may be, roughly how much there is, and only then the product. For each addition, write one sentence saying which pain it removes and one saying what it costs. If you cannot write both, you do not need it yet.

@@ -40,7 +40,7 @@ Out of scope: making the model itself deterministic, and rolling back effects ac
 - A worker that was slow, not dead, cannot overwrite the result of the worker that took over.
 - Keys expire, so storage does not grow without bound.
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/idempotency-architecture.svg" alt="Architecture: the agent calls a trusted tool layer that derives the key, checks the store and calls the provider with the key" style="width:100%;border-radius:8px">
 <figcaption>Architecture. Key derivation and enforcement sit in trusted code, between the model and the provider.</figcaption>
 </figure>
@@ -144,7 +144,7 @@ CREATE INDEX idempotency_created_at ON idempotency (created_at);  -- for expiry 
 
 ## State machine
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/idempotency-states.svg" alt="State machine for an idempotency record with the behaviour of a duplicate call in each state" style="width:100%;border-radius:8px">
 <figcaption>Record lifecycle. The status of the row decides what any later call with the same key does.</figcaption>
 </figure>
@@ -223,7 +223,7 @@ Two details carry most of the weight.
 - **Pass the key downstream.** If the external provider supports its own idempotency header, send the same key. Then a crash between the provider's action and `mark_done` is still safe.
 - **Store the result only after the side effect has returned.** Otherwise a crash between the two leaves a row that claims completion for an effect that never happened.
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/idempotency-crash-sequence.svg" alt="Sequence diagram of a crash after the provider charged and a retry that reuses the key" style="width:100%;border-radius:8px">
 <figcaption>The hard case: a crash after the side effect. Passing the key downstream is what prevents the second charge.</figcaption>
 </figure>
@@ -313,7 +313,7 @@ The dangerous moment is a timeout: the worker does not know whether the effect h
 
 A **reconciler** closes the gap. It is a scheduled job that finds rows left `IN_PROGRESS` with a released lease, asks the provider whether the effect exists (most providers have a read-only lookup by reference, and your key can be the reference), and resolves the row to a fact.
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/idempotency-reconciler.svg" alt="A reconciler resolves rows with unknown outcomes by looking up the effect at the provider" style="width:100%;border-radius:8px">
 <figcaption>Reconciliation. Unknown becomes found, not found, or an alert. It is never a guess.</figcaption>
 </figure>

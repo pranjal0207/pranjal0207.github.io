@@ -13,7 +13,7 @@ This post covers when to choose which, the architecture of a cascade, the cost m
 
 ## The core design in one page
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/classifier-architecture.svg" alt="Cascade architecture: classifier first, language model for low-confidence inputs, fallback answers feed retraining" style="width:100%;border-radius:8px">
 <figcaption>Cascade. Confident inputs stay on the cheap path; uncertain ones go to the model and become new training data.</figcaption>
 </figure>
@@ -39,7 +39,7 @@ This post covers when to choose which, the architecture of a cascade, the cost m
 - The input needs reasoning across several documents.
 - You have no labelled data and need an answer while you collect some.
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/classifier-decision.svg" alt="Decision tree for choosing between a language model and a small classifier" style="width:100%;border-radius:8px">
 <figcaption>Decision guide. Three questions separate the jobs a small classifier should take from the ones that should stay with a language model.</figcaption>
 </figure>
@@ -107,7 +107,7 @@ Idea: define the behaviour you want as a contract, then derive the threshold fro
 
 > The classifier answers as many requests as it can while keeping precision on those answers at or above 97%. Everything else goes to the language model.
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/classifier-coverage.svg" alt="Illustrative curve of precision against coverage with the threshold chosen where the curve meets the precision target" style="width:100%;border-radius:8px">
 <figcaption>Precision and coverage. Raising coverage lowers precision. The contract fixes precision and lets the data tell you how much coverage you can have.</figcaption>
 </figure>
@@ -175,7 +175,7 @@ Store the threshold with the model version, derived from the contract at trainin
 
 ## Operating it
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/classifier-loop.svg" alt="Loop from labelling with an LLM through training, measuring and deploying, then re-measuring on fresh data" style="width:100%;border-radius:8px">
 <figcaption>Development loop. The large model labels and explores; the small model runs.</figcaption>
 </figure>

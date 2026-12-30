@@ -1,70 +1,70 @@
 ---
 title: "Numbers worth knowing for back-of-envelope estimates"
-description: "Approximate orders of magnitude for latency, storage and throughput, and how to use them to make or reject a design."
+description: "Rough sizes for speed and capacity, and how a few lines of arithmetic decide whether a design needs one machine or many."
 order: 2
 group: Core concepts
 ---
 
-Early capacity estimation is not about precision. It is about finding out whether a design fits on one machine, needs a cache, or needs partitioning. Everything below is an **approximate, widely quoted order of magnitude**. Real hardware, cloud providers and workloads differ, and these figures drift as hardware changes. Treat them as a way to be right within a factor of ten.
+## An argument that arithmetic can end
 
-## Latency ladder
+Two people can argue for an hour about whether a system needs **sharding** (splitting its data across machines). Five minutes of arithmetic usually settles it. The aim is to learn whether something fits on one machine with plenty of room, only just fits, or does not fit at all.
 
-| Operation | Rough order |
+That takes a few **rough** numbers. They vary with hardware, workload and provider, and they drift over the years.
+
+## How slow is each step
+
+| Operation | Rough time |
 | --- | --- |
-| Read from CPU cache or main memory | nanoseconds to about 100 ns |
-| Read from local SSD | tens to hundreds of microseconds |
-| Round trip inside one data centre | around 0.5 ms |
-| Read from a remote in-memory cache (network included) | around 1 ms or less |
-| Disk seek on a spinning disk | several ms |
+| Read from main memory | 100 ns |
+| Read from a local SSD | 100 µs |
+| Round trip inside one data centre | 0.5 ms |
+| Seek on a spinning disk | a few ms |
 | Round trip between continents | 100 ms or more |
 
-The lesson is the ratios: memory is far faster than disk, disk is far faster than a cross-region network call, and a network hop costs more than most computation. Avoid putting a cross-region call on a hot path.
+The ratios matter more than the values. An SSD read is about a thousand times slower than memory, and crossing an ocean is about two hundred times slower than crossing a data centre. Ten calls made one after another across continents spend a second before doing any work.
 
-## Throughput and capacity, as rules of thumb
+## How much one machine can do
 
-These depend heavily on hardware and the workload, so use them to sanity check only.
+| Component | Rough capacity |
+| --- | --- |
+| Relational database node, simple queries | thousands to low tens of thousands per second |
+| In-memory cache node | around 100,000 simple operations per second |
+| Application server | hundreds to a few thousand requests per second |
+| Network link on one server | around 10 Gbit a second |
 
-- A single well-tuned relational database node commonly handles thousands to low tens of thousands of simple queries per second. Complex queries are far lower.
-- A single in-memory cache node commonly handles on the order of tens of thousands to a hundred thousand simple operations per second.
-- A single application server handles hundreds to a few thousand requests per second depending on the work per request.
-- A modern server can hold hundreds of gigabytes of RAM, and a database node can hold terabytes on disk. "It does not fit on one machine" usually starts at many terabytes, not gigabytes.
+Complex queries are far more expensive than simple ones, so treat these as a sanity check and measure the real workload before committing.
 
-## Time and size conversions
+## Two conversions
 
-A day has about 86,400 seconds, which is close enough to 100,000 for mental arithmetic. So:
+**Time.** A day has 86,400 seconds, close enough to 100,000. So 1 million requests a day is about 10 a second, and 100 million a day is about 1,000 a second.
 
-- 1 million requests per day is about 10 per second.
-- 100 million per day is about 1,000 per second.
-- Peak traffic is often a small multiple of the average. State your multiplier.
+**Size.** Records times bytes per record. A billion records of 1 KB is 1 TB, before copies and indexes.
 
-For storage, multiply records by average size, then by replication factor. 1 KB times a billion records is 1 TB before replicas and indexes.
+## A bookmarking service, start to finish
 
-## A worked pattern
+Suppose it holds 500 million bookmarks of about 2 KB each, gains 500,000 a day, and serves 20,000 reads a second at its busiest.
 
-Suppose a service stores 500 million items of about 2 KB each and serves 20,000 reads per second at peak.
+**Storage.** 500 million × 2 KB = 1 TB. Three full copies make 3 TB, plus indexes. Growth is 500,000 × 2 KB = 1 GB a day, or under 400 GB a year. One large database node can hold this.
 
-1. Storage: 500 million times 2 KB is about 1 TB. Add replicas and indexes and plan for a few terabytes. That is one or a few nodes, so storage alone does not force partitioning.
-2. Reads: 20,000 per second is above what one database node reliably serves for non-trivial queries, so a cache or read replicas are reasonable.
-3. Conclusion: replicate and cache first. Partition only if writes or data size later demand it.
+**Writes.** 500,000 a day is about 6 a second. Even at five times that in a busy hour, it is trivial.
 
-The point is the reasoning, and the numbers were chosen for the example.
+**Reads.** 20,000 a second is at the top of what one node manages, so it needs help from two directions:
 
-## Failure modes of estimation
+- A **cache** keeps recently read bookmarks in memory. I assume it answers 90% of reads. That is plausible if, say, 5% of bookmarks get 90% of the traffic: 25 million × 2 KB = 50 GB, which fits in memory. It is an assumption to measure, not a fact.
+- Two **replicas**, full copies of the database that can serve reads, share the load with the primary.
 
-- False precision. "47,213 requests per second" is a red flag; round.
-- Using averages for bursty traffic. Size for peak and for hot keys.
-- Forgetting overheads: replication, indexes, metadata, and the fact that you should not run disks or CPUs near 100 percent.
-- Quoting numbers as if they were facts about your chosen product. Vendor limits change; say "on the order of".
+With the cache working, the database sees 2,000 reads a second. If the cache dies, all 20,000 arrive, but split three ways that is about 7,000 each, or 10,000 with one node down. Tight, but standing. With one node taking all the reads, losing the cache would have taken the service down with it.
 
-## Common mistakes
+**Network.** 20,000 × 2 KB = 40 MB a second. Links are quoted in bits, so that is about 320 Mbit a second, around 3% of one link.
 
-- Doing arithmetic for its own sake when the answer would not change the design.
-- Mixing bits and bytes in bandwidth figures.
-- Treating read and write capacity as the same number.
+**Decision.** A primary and two replicas that share reads, a cache in front, no sharding. Each part comes from a line above.
 
-## Design review checklist
+## Peaks, bits and copies
 
-- [ ] Convert daily volume to per-second and state a peak factor
-- [ ] Estimate storage including replication
-- [ ] Compare the result with a single node's rough capacity
-- [ ] Say what decision the number drives, then move on
+Traffic is not spread evenly. It follows waking hours and jumps on a sale or a news story, so a service averaging 1,000 requests a second might see several thousand at once, and the peak is what causes the outage. I assume a peak multiplier, write it down as an assumption, and size for the result.
+
+Two smaller traps: mixing up bits and bytes (a factor of eight), and forgetting copies, indexes and the free space a machine needs to stay healthy.
+
+## When to stop
+
+Round hard. "About 20,000 a second" is honest; "23,148 a second" claims a precision the inputs never had. Being within a factor of ten is often enough to choose a design. Once a number is clearly on one side of a limit, and doubling it would not change the decision, the estimate has done its job.

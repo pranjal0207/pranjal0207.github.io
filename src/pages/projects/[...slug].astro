@@ -20,7 +20,6 @@ const minutes = Math.max(1, Math.round(project.body.split(/\s+/).length / 200));
 	<article class="project">
 		<h1 class="title">{project.data.title}</h1>
 		{project.data.origin && <p class="mb-2 text-xs">{project.data.origin}</p>}
-		{project.data.plain && <p class="mb-2" style="max-width:80ch">{project.data.plain}</p>}
 		<p class="mb-2">
 			<Status kind={project.data.status} />
 			{project.data.repo && <> · <a href={project.data.repo} target="_blank" rel="noopener noreferrer"><u>Code</u></a></>}
@@ -28,8 +27,6 @@ const minutes = Math.max(1, Math.round(project.body.split(/\s+/).length / 200));
 		</p>
 		<div class="mb-4"><StackChips stack={project.data.stack} /></div>
 		{project.data.inShort && <InShort {...project.data.inShort} />}
-		<p class="proj-thesis mb-4 sm:mb-8" style="max-width:80ch">{project.data.thesis}</p>
-		<p class="proj-finding mb-4 sm:mb-8"><strong>Finding:</strong> {project.data.finding}</p>
 		{toc.length > 1 && (<>
 			<nav class="toc" aria-label="On this page">
 				<details id="toc" open>

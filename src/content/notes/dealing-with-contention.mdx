@@ -1,55 +1,120 @@
 ---
 title: "Dealing with contention"
-description: "How to keep concurrent updates correct: transactions, locks, optimistic concurrency, queues, and distributed coordination."
+description: "Two people want the last seat. What goes wrong, and the fixes I would reach for, simplest first."
 order: 7
 group: Patterns
 ---
 
-Contention appears when many requests try to change the same thing at once: the last ticket, one account balance, a unique name, a shared counter. The failure is a lost update or an invariant broken, such as selling seat 12A twice. The tools below differ in cost and in how they behave under heavy load.
+## Two buyers, one seat
 
-## First, a transaction on a single database
+Two people click "book" on seat 12A at the same moment. The code looks reasonable:
 
-If all the data lives in one database, start there. A transaction with the right isolation can make "check then update" atomic. Two common forms:
+```sql
+-- 1. is it free? (owner is empty)
+SELECT owner FROM seats
+WHERE id = '12A';
+-- 2. then take it
+UPDATE seats SET owner = 'me'
+WHERE id = '12A';
+```
 
-- **Pessimistic locking:** lock the row first (for example with a select that locks rows for update), then check and write. Correct and simple. Other writers wait, so throughput drops under heavy contention, and holding locks across a slow step (a payment call) is dangerous.
-- **Optimistic concurrency:** read the row with a version, write only if the version is unchanged, retry or fail otherwise. No waiting, which is good when conflicts are rare. When conflicts are frequent, retries pile up and wasted work grows.
+Now run it twice, interleaved:
 
-A third form is a single atomic statement, such as an update that decrements stock only where stock is greater than zero. Where you can express the rule in one statement, this is often the simplest and fastest option.
+| Step | Buyer A | Buyer B |
+| --- | --- | --- |
+| 1 | Reads: seat is free | |
+| 2 | | Reads: seat is free |
+| 3 | Writes owner = A | |
+| 4 | | Writes owner = B |
 
-## Isolation levels in one paragraph
+Both see "booked", and one of them will find a stranger in the seat. The rule that must hold, **one owner per seat**, broke in the gap between checking and writing. That is contention: many requests changing the same thing at once.
 
-Weaker levels allow anomalies such as reading changed data twice or two transactions making decisions from the same stale snapshot (write skew). Stronger levels prevent more but cost throughput or cause aborts. Defaults differ between databases, so check rather than assume. Do not claim a level is safe without saying which anomaly matters for your invariant.
+## A transaction does not close the gap by itself
 
-## Reservations with expiry
+Putting both statements in a transaction guarantees that they take effect together or not at all. It does not automatically stop a second transaction from reading the same empty seat in the meantime. That depends on the **isolation level** (how much transactions can see of each other) and on how the row is read. With their default levels and a plain `SELECT`, both PostgreSQL and MySQL let both buyers read "free".
 
-For things users hold before paying, a lock held through the whole checkout does not work. Instead create a short reservation with an expiry time: mark the item as held, give the user a window, and release it automatically if the window passes. The failure modes are expiry that never runs, a payment finishing just after the hold expired, and users hoarding items. Decide how a late payment is handled.
+## Fix 1: check and write in one statement
 
-## When the data is in several places
+```sql
+UPDATE seats SET owner = 'A'
+WHERE id = '12A' AND owner IS NULL;
+```
 
-- **Two-phase commit** coordinates a commit across stores. It is correct when it works but blocks if the coordinator fails, and it ties your availability to every participant.
-- **Saga:** a sequence of local transactions with compensating actions to undo earlier steps on failure. Higher availability, but intermediate states are visible and compensations must be idempotent.
-- **Single owner:** route every operation on one entity to one node or queue partition so they are processed one after another. Removes locking but limits throughput per entity.
+The database locks the row while updating it. B's update waits, checks the condition again, finds the seat taken and changes **zero rows**. The application reads that count and says "sorry, just sold". When the rule fits in one statement, I start here.
 
-## Distributed locks
+## Fix 2: lock first (pessimistic)
 
-A lock service gives mutual exclusion across machines. Locks need a lease (expiry) so a crashed holder does not block forever, but then a slow holder may keep working after its lease ended. A fencing token, a number that increases with each lock grant and is checked by the resource, protects against that stale holder. Prefer a design that does not need a distributed lock when a database constraint or a single owner can do the job.
+```sql
+BEGIN;
+SELECT owner FROM seats
+WHERE id = '12A' FOR UPDATE; -- lock it
+-- stop here if it already has an owner
+UPDATE seats SET owner = 'A'
+WHERE id = '12A';
+COMMIT;
+```
 
-## Hot rows
+This suits decisions too involved for one statement. The cost is waiting, so never hold such a lock across a slow call.
 
-If thousands of requests hit one row, locking will serialise them regardless of method. Options: split the value into shards and sum, queue the updates and apply in batches, or accept approximate values for displays while keeping an exact count where it matters.
+## Fix 3: detect the collision (optimistic)
 
-## Common mistakes
+Read the row with a version number, then write only if the version is unchanged:
 
-- Check then write in application code with no lock, constraint or version.
-- A lock that never expires, or a lease with no fencing.
-- Optimistic retries in a hot spot, causing a retry storm.
-- Distributed transactions where a unique constraint would do.
-- Not saying what the user sees when they lose the race.
+```sql
+UPDATE seats
+SET owner = 'A', version = 8
+WHERE id = '12A' AND version = 7;
+```
 
-## Design review checklist
+Nobody waits. The loser gets zero rows and retries or gives up. This is excellent when collisions are rare and wasteful when they are constant.
 
-- [ ] State the invariant that must not break
-- [ ] Start with the single-database option and say why it is or is not enough
-- [ ] Pick pessimistic or optimistic based on expected conflict rate
-- [ ] Give a reservation or expiry rule for held resources
-- [ ] If distributed, name the coordination method and its failure mode
+## Holding the seat while A pays
+
+Payment can take minutes, so a database lock is the wrong tool. Store a **hold** instead: status `held`, `held_by` A, `held_until` ten minutes from now. A claim succeeds if the seat is free or the hold has expired, in one conditional update.
+
+Card payments can usually be split into **authorise** (set the money aside) and **capture** (take it). That gives a safe order:
+
+1. Authorise the payment.
+2. Mark the seat sold, only if A still holds it:
+
+```sql
+UPDATE seats
+SET status='sold', payment_id='pay_7'
+WHERE id = '12A' AND status = 'held'
+  AND held_by = 'A';
+```
+
+3. If that worked, capture.
+
+Zero rows has two meanings, so read the row. If it is already sold with `pay_7`, this is a repeated callback: carry on to the capture. Otherwise the hold is gone, so **void** the authorisation and no money moves. Capture and void both get an idempotency key, so repeating them is harmless. A failed capture is retried with the same key, and the seat is released only if it fails for good.
+
+## When the seat is not the only thing
+
+Keeping the seat and everything it depends on in one database is worth some effort. When that is impossible:
+
+- **Single owner.** Send every request for 12A to the same queue partition, which handles them one at a time.
+- **Saga.** If the seat is paid with loyalty points held by another service, hold the seat, spend the points, and release the hold if spending fails ([<u>multi-step note</u>](/notes/multi-step-and-long-running-work)).
+- **Two-phase commit.** The seat database and the points database both agree before either commits. The seat can stay locked if the coordinator dies in between.
+- **Distributed lock.** A worker takes a lock on 12A with an expiry. A paused worker can wake after the expiry, still believing it holds the lock.
+
+That last problem is handled with a **fencing token**, a number that goes up with every grant of the lock. The store remembers the highest one it has seen and rejects anything lower:
+
+| Step | What happens | Highest seen |
+| --- | --- | --- |
+| 1 | A gets token 33 and writes | 33 |
+| 2 | A pauses, its lock expires | 33 |
+| 3 | B gets token 34 | 33 |
+| 4 | B writes with 34 | 34 |
+| 5 | A wakes, writes with 33: **rejected** | 34 |
+
+Had A woken between steps 3 and 4, its write would still have got through. The old holder is shut out only once the new one has written.
+
+My [<u>collaborative editor</u>](/projects/collaborative-editor) prototype combines two related checks: an edit commits only if the document is still at the expected version and the server writing it still owns the document, in one transaction.
+
+## One very busy row
+
+For 500 standing tickets sold from one counter, every fix above makes buyers take turns. The counter can be split into ten pools of 50. A numbered seat cannot be split, so there the aim is to turn losers away quickly.
+
+## What I took away
+
+Name the rule that must never break, then put the check **where the write happens**. A check done earlier is only a guess about the past. And decide what the loser sees, because with contention someone always loses.

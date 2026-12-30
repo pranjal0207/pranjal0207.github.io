@@ -42,7 +42,7 @@ The shadow stage and the behaviour bundle are the parts that go beyond the usual
 
 ## Components
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/prompt-architecture.svg" alt="Architecture: registry and flag service feed a prompt client that calls the model and logs to telemetry, which feeds an eval gate" style="width:100%;border-radius:8px">
 <figcaption>Architecture. One client is the only caller of the model; telemetry and the eval gate close the loop back to the flag.</figcaption>
 </figure>
@@ -85,14 +85,14 @@ def choose_version(user_id, prompt_name, flag) -> int:
 
 Two properties matter here. The same user always gets the same bucket, so their experience is consistent. Including the prompt name in the hash means the same users are not always the canary for every prompt. Raising `percent` from 5 to 20 keeps the original 5% in the canary, so their data stays comparable across stages.
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/prompt-routing.svg" alt="Three rollout stages over hash buckets 0 to 99 showing the canary only grows" style="width:100%;border-radius:8px">
 <figcaption>Stable routing. A user's bucket never changes, so raising the percentage only adds users to the canary.</figcaption>
 </figure>
 
 ## The rollout state machine
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/prompt-rollout.svg" alt="Rollout state machine from draft through canary stages to rolled out, with automatic rollback" style="width:100%;border-radius:8px">
 <figcaption>Rollout stages. Advancing needs the eval gate and live metrics; a guardrail breach rolls back automatically.</figcaption>
 </figure>
@@ -193,7 +193,7 @@ The rollout moves one atomic unit. Logs record the bundle hash, so "which behavi
 
 Before any user sees the candidate, run it **in shadow**: for each live request, the stable version answers the user while the candidate also runs on the same input, and its output is discarded after scoring.
 
-<figure>
+<figure class="figure figure-scroll">
 <img src="/diagrams/prompt-shadow.svg" alt="The stable version is served while the candidate runs in shadow and both outputs are compared per input" style="width:100%;border-radius:8px">
 <figcaption>Shadow stage. The same input goes to both versions, and the comparison is paired.</figcaption>
 </figure>

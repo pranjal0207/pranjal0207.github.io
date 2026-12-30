@@ -85,10 +85,6 @@ export const NAV_LINKS: Array<{ title: string, path: string }> = [
     path: "/about",
   },
   {
-    title: "Work",
-    path: "/work",
-  },
-  {
     title: "Projects",
     path: '/projects'
   },

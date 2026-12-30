@@ -4,13 +4,14 @@ import { getCollection } from 'astro:content';
 
 const notes = (await getCollection('notes')).sort((a, b) => a.data.order - b.data.order);
 const groups = ['Core concepts', 'Patterns', 'Technology'] as const;
+const startHere = ['dealing-with-contention', 'realtime-updates'];
 ---
 
-<Layout title="Engineering notes" description="Software engineering notes on system design, in my own words. Reference material, not project case studies.">
+<Layout title="Engineering notes" description="System design ideas I have learned, each built up from one concrete problem to its trade-off.">
 	<h1 class="title">Engineering notes</h1>
 
 	<p class="mb-4 sm:mb-8" style="max-width:80ch">
-		Notes on system design topics, written in my own words. They are not project case studies and do not describe systems I built; see <a href="/projects"><u>Projects</u></a> for that.
+		System design ideas I have learned, each built up from one concrete problem to its trade-off. To see some of them next to real code, visit <a href="/projects"><u>Projects</u></a>. The list of topics follows <a href="https://www.hellointerview.com/learn/system-design/in-a-hurry/introduction" target="_blank" rel="noopener noreferrer"><u>Hello Interview's system design outline</u></a>.
 	</p>
 
 	{groups.map((group) => {
@@ -23,6 +24,7 @@ const groups = ['Core concepts', 'Patterns', 'Technology'] as const;
 						<li style="max-width:80ch">
 							<h3 class="!mb-1 font-semibold">
 								<a href={`/notes/${note.slug}`}><u>{note.data.title}</u></a>
+								{startHere.includes(note.slug) && <span class="proj-stack ml-2">Start here</span>}
 							</h3>
 							<p>{note.data.description}</p>
 						</li>
