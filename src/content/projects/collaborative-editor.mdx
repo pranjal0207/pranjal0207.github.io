@@ -141,17 +141,17 @@ The log is already the source of delivery, so a notification only has to wake th
 <Evidence
   verified={[
     "Read every .go and .proto file of the original code, and its git log: 15 commits, 17 to 28 July 2024. All four modules at d56d282 compile.",
-    "Ran the merged first round (66085d4) against DynamoDB Local and reproduced several defects, fixed on the later branch.",
-    "On the new branch, with Go 1.27.5: go vet passes in all four modules and go test -race passes, the store tests against DynamoDB Local. document-service and the gateway have unit tests only for the TLS settings and the sign-in limit; the end-to-end test covers the rest.",
+    "Ran the merged first round (4608170) against DynamoDB Local and reproduced several defects, fixed by pull request 2.",
+    "On the pull request 2 branch, with Go 1.27.5: go vet passes in all four modules and go test -race passes, the store tests against DynamoDB Local. document-service and the gateway have unit tests only for the TLS settings and the sign-in limit; the end-to-end test covers the rest.",
     "The end-to-end test (E2E=1 E2E_RACE=1 go test -race -count=3 -run EndToEnd) passed three times in a row against DynamoDB Local.",
     "In web: npm test (browser merge and editor simulations) and npm run test:browser (two Chrome sessions against the real services) pass; next build succeeds and npm audit reports nothing in the shipped dependencies.",
     "The lease simulation counts come from seeds 1 to 10,000 and the sweep of 54 settings; seed 4 replays with LEASE_SEED=4 LEASE_FENCING=off.",
     "govulncheck found reachable vulnerabilities in the old gRPC and golang.org/x/net versions; after upgrading it reports none.",
     "BenchmarkGRPC in the gateway (-benchtime 1000x -count 5, Go 1.27.5, gRPC 1.86): 0.36 to 0.62 ms per call dialling each time, 0.08 to 0.10 ms on a shared connection, on one Mac over loopback.",
+    "The CI workflow passes on main after pull request 2 (4660710).",
   ]}
   notRun={[
     "The new code has not run on real AWS. The retry for transaction conflicts has never been triggered.",
-    "The CI workflow on the new branch has not run, because the branch is not pushed.",
     "The editor was tried in Chrome only, with no load test and no measurement of edit latency or throughput.",
     "The push-based delivery proposal is a design. The OT versus CRDT comparison is argued, with no benchmark.",
   ]}
